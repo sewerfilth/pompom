@@ -1,0 +1,74 @@
+#ifndef POMPOM_COMPAT_H
+#define POMPOM_COMPAT_H
+
+#ifdef _WIN32
+  #define WIN32_LEAN_AND_MEAN
+  #include <winsock2.h>
+  #include <ws2tcpip.h>
+  #pragma comment(lib, "ws2_32.lib")
+
+  typedef SOCKET pp_socket_t;
+  #define PP_INVALID_SOCKET INVALID_SOCKET
+  #define pp_close_socket closesocket
+  #define pp_poll WSAPoll
+  #define pp_errno WSAGetLastError()
+
+  /* Windows doesn't have ssize_t */
+  #include <basetsd.h>
+  typedef SSIZE_T ssize_t;
+
+  static inline void pp_net_init(void) {
+      static int inited = 0;
+      if (!inited) { WSADATA w; WSAStartup(MAKEWORD(2,2), &w); inited = 1; }
+  }
+  static inline void pp_net_cleanup(void) { WSACleanup(); }
+
+#elif defined(__SWITCH__)
+  /* Nintendo Switch: libnx provides BSD sockets via bsd:u service.
+   * Must call socketInitializeDefault() before any socket operations. */
+  #include <switch.h>
+  #include <sys/socket.h>
+  #include <sys/types.h>
+  #include <netinet/in.h>
+  #include <arpa/inet.h>
+  #include <netdb.h>
+  #include <unistd.h>
+  #include <poll.h>
+  #include <fcntl.h>
+  #include <errno.h>
+
+  typedef int pp_socket_t;
+  #define PP_INVALID_SOCKET (-1)
+  #define pp_close_socket close
+  #define pp_poll poll
+  #define pp_errno errno
+
+  static inline void pp_net_init(void) {
+      static int inited = 0;
+      if (!inited) { socketInitializeDefault(); inited = 1; }
+  }
+  static inline void pp_net_cleanup(void) { socketExit(); }
+
+#else
+  /* POSIX (Linux, macOS, etc.) */
+  #include <sys/socket.h>
+  #include <sys/types.h>
+  #include <netinet/in.h>
+  #include <arpa/inet.h>
+  #include <netdb.h>
+  #include <unistd.h>
+  #include <poll.h>
+  #include <fcntl.h>
+  #include <errno.h>
+
+  typedef int pp_socket_t;
+  #define PP_INVALID_SOCKET (-1)
+  #define pp_close_socket close
+  #define pp_poll poll
+  #define pp_errno errno
+
+  static inline void pp_net_init(void) {}
+  static inline void pp_net_cleanup(void) {}
+#endif
+
+#endif /* POMPOM_COMPAT_H */

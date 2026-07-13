@@ -399,7 +399,18 @@ static int test_handshake_hello_to_established(void) {
  * STRESS — Volume and throughput tests
  * ================================================================ */
 
-__attribute__((optnone))
+/* Prevent the compiler from optimizing the bulk loop away / vectorizing it
+ * differently across builds. `optnone` is Clang-only; GCC spells it
+ * optimize("O0"). Fall back to nothing on other compilers. */
+#if defined(__clang__)
+#  define PP_NOOPT __attribute__((optnone))
+#elif defined(__GNUC__)
+#  define PP_NOOPT __attribute__((optimize("O0")))
+#else
+#  define PP_NOOPT
+#endif
+
+PP_NOOPT
 static int test_stress_bulk_encrypt_64mb(void) {
     /* Encrypt + decrypt 64MB, verify roundtrip */
     uint8_t key[8] = {0x42,0x42,0x42,0x42,0x42,0x42,0x42,0x42};

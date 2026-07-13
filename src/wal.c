@@ -3,8 +3,31 @@
 #include <stdlib.h>
 #include <string.h>
 #include <fcntl.h>
-#include <unistd.h>
 #include <sys/stat.h>
+#ifdef _WIN32
+  /* windows-msvc: POSIX file I/O via the shared shim (open/read/write/lseek/fsync/ftruncate/pread/…) */
+  #include "../../shared/win_posix.h"
+#else
+  #include <unistd.h>
+#endif
+
+/* libnx newlib declares pread/pwrite but doesn't implement them — provide implementations */
+#if defined(__SWITCH__)
+ssize_t pread(int fd, void *buf, size_t count, off_t offset) {
+    off_t old = lseek(fd, 0, SEEK_CUR);
+    if (lseek(fd, offset, SEEK_SET) == (off_t)-1) return -1;
+    ssize_t n = read(fd, buf, count);
+    lseek(fd, old, SEEK_SET);
+    return n;
+}
+ssize_t pwrite(int fd, const void *buf, size_t count, off_t offset) {
+    off_t old = lseek(fd, 0, SEEK_CUR);
+    if (lseek(fd, offset, SEEK_SET) == (off_t)-1) return -1;
+    ssize_t n = write(fd, buf, count);
+    lseek(fd, old, SEEK_SET);
+    return n;
+}
+#endif
 
 #define WAL_HDR_SZ   8
 #define WAL_ENTRY_SZ 16

@@ -113,6 +113,40 @@ void pompom_block(pompom_state_t *st, uint8_t ks[POMPOM_BLOCK_SIZE]) {
     ks[15] = st->lane[2] ^ st->lane[5] ^ (uint8_t)(st->t * 7);
 }
 
+/*
+ * Batched keystream generation. On arm64 (asm/arm/blockn.S) and x86_64
+ * (asm/x86_64/blockn.asm) this is a hand-tuned SIMD routine that keeps the
+ * cipher state + cascade constants resident across the whole batch. Every
+ * other target (x86_32, scalar) falls back to looping the single-block path.
+ * Bit-exact by construction — pompom_block IS one block of the batch
+ * (see the equivalence note on pompom_crypt and test/blockn_equiv.c).
+ * Guarded out where an asm definition exists so they never collide.
+ */
+#if defined(__aarch64__) || defined(_M_ARM64)
+/* arm64: asm/arm/blockn.S provides pompom_blockN (crypto ext assumed). */
+#elif defined(__x86_64__) || defined(_M_X64)
+/*
+ * x86-64: the asm blockN (asm/x86_64/blockn.asm) unconditionally uses AES-NI,
+ * so it may only run when AES-NI is present. Gate it on the detected accel
+ * level; without AES-NI, loop the single-block path — which itself dispatches
+ * to the SSE2/XMM cascade (or scalar). Bit-exact either way.
+ */
+extern void pompom_blockN_aesni(pompom_state_t *st, uint8_t *ks, uint32_t nblocks);
+void pompom_blockN(pompom_state_t *st, uint8_t *ks, uint32_t nblocks) {
+    if (pompom_accel_detect() == POMPOM_ACCEL_AESNI) {
+        pompom_blockN_aesni(st, ks, nblocks);
+    } else {
+        for (uint32_t i = 0; i < nblocks; i++)
+            pompom_block(st, ks + (size_t)i * POMPOM_BLOCK_SIZE);
+    }
+}
+#else
+void pompom_blockN(pompom_state_t *st, uint8_t *ks, uint32_t nblocks) {
+    for (uint32_t i = 0; i < nblocks; i++)
+        pompom_block(st, ks + (size_t)i * POMPOM_BLOCK_SIZE);
+}
+#endif
+
 void pompom_crypt(pompom_state_t *st,
                   const uint8_t *in, uint8_t *out, size_t len) {
     /*

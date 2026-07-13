@@ -20,6 +20,18 @@ ifeq ($(ARCH),i386)
   ARCH := x86_32
 endif
 
+# The SSE2 (XMM) cascade lives in its own TU and needs SSE2 codegen enabled.
+# On x86-64 SSE2 is baseline (flag is a no-op); on 32-bit x86 it is NOT, so the
+# flag is applied ONLY to accel_xmm.o — never to the baseline/scalar TUs, which
+# must run on a non-SSE2 i686. Empty on non-x86 arches.
+SSE2FLAG :=
+ifeq ($(ARCH),x86_64)
+  SSE2FLAG := -msse2
+endif
+ifeq ($(ARCH),x86_32)
+  SSE2FLAG := -msse2
+endif
+
 # Toolchain defaults
 CC      ?= cc
 AR      ?= ar
@@ -112,6 +124,11 @@ $(TARGET): $(OBJS) | $(BUILDDIR)
 
 $(BUILDDIR)/%.o: asm/$(ARCH)/%.$(ASM_EXT) | $(BUILDDIR)
 	$(AS) $(ASFLAGS) -o $@ $<
+
+# SSE2 (XMM) cascade TU — compiled with -msse2 (x86 only; empty elsewhere).
+# Explicit target overrides the generic src/%.c rule below.
+$(BUILDDIR)/accel_xmm.o: src/accel_xmm.c | $(BUILDDIR)
+	$(CC) $(CFLAGS) $(SSE2FLAG) -c -o $@ $<
 
 $(BUILDDIR)/%.o: src/%.c | $(BUILDDIR)
 	$(CC) $(CFLAGS) -c -o $@ $<

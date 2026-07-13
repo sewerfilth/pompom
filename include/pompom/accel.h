@@ -25,4 +25,12 @@ void pompom_cascade_y_aes(uint8_t states[8]);
 void pompom_cascade_x_aesni(uint8_t states[8]);
 void pompom_cascade_y_aesni(uint8_t states[8]);
 
+/* x86: SSE2 rotate/salt + scalar S-box (no AES-NI). Selected as POMPOM_ACCEL_XMM. */
+void pompom_cascade_x_xmm(uint8_t states[8]);
+void pompom_cascade_y_xmm(uint8_t states[8]);
+
+/* arm64: NEON rotate/salt + scalar S-box (no Crypto Ext). Selected as POMPOM_ACCEL_NEON. */
+void pompom_cascade_x_neon(uint8_t states[8]);
+void pompom_cascade_y_neon(uint8_t states[8]);
+
 #endif

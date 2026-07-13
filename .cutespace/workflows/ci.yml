@@ -1,0 +1,36 @@
+name: CI (native x86 Linux)
+
+# Builds pompom and runs its real `test` target (pompom_bench) on native x86
+# Linux, so the nasm-assembled asm/x86_64 (elf64) and asm/x86_32 (elf32) paths
+# execute natively. The Makefile normalizes ARCH and selects nasm -f elf64 /
+# -f elf32; x86_32 additionally needs -m32 (gcc-multilib).
+on:
+  push:
+  pull_request:
+
+jobs:
+  build-test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x86_64, x86_32]
+    name: ${{ matrix.arch }}-linux
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install toolchain
+        run: |
+          sudo apt-get update
+          # nasm: assembler for both elf64 and elf32 targets.
+          # gcc-multilib: 32-bit libc/headers so -m32 (ARCH=x86_32) links & runs.
+          sudo apt-get install -y build-essential nasm gcc-multilib
+
+      - name: Build libpompom.a (ARCH=${{ matrix.arch }})
+        run: make ARCH=${{ matrix.arch }} all
+
+      - name: Run test/bench harness (executes ${{ matrix.arch }} asm natively)
+        run: make ARCH=${{ matrix.arch }} test
+
+      - name: Run stress harness
+        run: make ARCH=${{ matrix.arch }} stress

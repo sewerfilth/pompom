@@ -2,8 +2,13 @@
 #include "pompom/accel.h"
 
 #include <string.h>
+#ifdef _WIN32
+#include <windows.h>
+#include <bcrypt.h>
+#else
 #include <fcntl.h>
 #include <unistd.h>
+#endif
 
 /* ---- Endian helpers ---- */
 
@@ -32,6 +37,16 @@ static uint32_t get32(const uint8_t *p) {
 
 /* ---- Nonce generation ---- */
 
+#ifdef _WIN32
+static void fill_random(uint8_t *buf, size_t len) {
+    BCryptGenRandom(NULL, buf, (ULONG)len, BCRYPT_USE_SYSTEM_PREFERRED_RNG);
+}
+#elif defined(__SWITCH__)
+#include <switch.h>
+static void fill_random(uint8_t *buf, size_t len) {
+    randomGet(buf, len);
+}
+#else
 static void fill_random(uint8_t *buf, size_t len) {
     int fd = open("/dev/urandom", O_RDONLY);
     if (fd >= 0) {
@@ -39,6 +54,7 @@ static void fill_random(uint8_t *buf, size_t len) {
         close(fd);
     }
 }
+#endif
 
 /* ---- Key derivation from PSK + nonces ---- */
 

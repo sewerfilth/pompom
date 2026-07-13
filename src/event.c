@@ -1,12 +1,9 @@
-#ifndef NO_POSIX_SOCKETS
 #include "pompom/stream.h"
 #include "pompom/proto.h"
+#include "pompom/compat.h"
 
 #include <string.h>
 #include <stdlib.h>
-#include <unistd.h>
-#include <poll.h>
-#include <sys/socket.h>
 
 /* ---- Endian helpers (match proto.c) ---- */
 
@@ -20,7 +17,7 @@ static uint16_t ev_get16(const uint8_t *p) {
 }
 
 /* ================================================================
- * Event Stream — fire-and-forget typed events
+ * Event Stream -- fire-and-forget typed events
  *
  * Event wire format (inside encrypted DATA payload):
  *   [event_type: 2 bytes BE] [event_data: N bytes]
@@ -55,7 +52,7 @@ static int encode_sub_list(uint8_t *buf, size_t bufsize,
 
 /* ---- Host: emit events ---- */
 
-/* Access host internals — defined in host.c, we use the same struct layout.
+/* Access host internals -- defined in host.c, we use the same struct layout.
  * The host stores peers in a fixed array with session + addr info.
  * We call pompom_host_send for delivery but need pompom_pkt_encode for event type. */
 
@@ -96,7 +93,7 @@ int pompom_event_subscribe(pompom_client_t *client,
     int plen = encode_sub_list(payload, sizeof(payload), types, count);
     if (plen < 0) return -1;
 
-    /* Send as regular DATA — host can interpret the subscribe message
+    /* Send as regular DATA -- host can interpret the subscribe message
      * by inspecting the first 2 bytes as a command discriminator.
      * For v1 we send subscribe info but filtering is client-side. */
     return pompom_client_send(client, payload, (size_t)plen);
@@ -104,7 +101,7 @@ int pompom_event_subscribe(pompom_client_t *client,
 
 int pompom_event_unsubscribe(pompom_client_t *client,
                              const uint16_t *types, size_t count) {
-    /* Same encoding, different semantic — for v1, filtering is client-side */
+    /* Same encoding, different semantic -- for v1, filtering is client-side */
     return pompom_event_subscribe(client, types, count);
 }
 
@@ -128,5 +125,3 @@ int pompom_event_recv(pompom_client_t *client,
         memcpy(buf, raw + 2, data_len);
     return (int)data_len;
 }
-
-#endif /* NO_POSIX_SOCKETS */

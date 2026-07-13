@@ -1,13 +1,9 @@
-#ifndef NO_POSIX_SOCKETS
 #include "pompom/net.h"
 #include "pompom/proto.h"
+#include "pompom/compat.h"
 
 #include <stdlib.h>
 #include <string.h>
-#include <unistd.h>
-#include <poll.h>
-#include <sys/socket.h>
-#include <netinet/in.h>
 
 typedef struct {
     struct sockaddr_storage addr;
@@ -18,11 +14,11 @@ typedef struct {
 } peer_t;
 
 struct pompom_host {
-    int       fd;
-    uint8_t   key[8];
-    peer_t    peers[POMPOM_MAX_PEERS];
-    uint32_t  next_id;
-    int       peer_count;
+    pp_socket_t fd;
+    uint8_t     key[8];
+    peer_t      peers[POMPOM_MAX_PEERS];
+    uint32_t    next_id;
+    int         peer_count;
 };
 
 /* ---- Peer management ---- */
@@ -87,14 +83,16 @@ static void remove_peer(pompom_host_t *h, peer_t *p) {
 /* ---- Public API ---- */
 
 pompom_host_t *pompom_host_create(const uint8_t key[8], uint16_t port) {
+    pp_net_init();
+
     pompom_host_t *h = calloc(1, sizeof(*h));
     if (!h) return NULL;
     memcpy(h->key, key, 8);
 
     h->fd = socket(AF_INET6, SOCK_DGRAM, 0);
-    if (h->fd < 0) {
+    if (h->fd == PP_INVALID_SOCKET) {
         h->fd = socket(AF_INET, SOCK_DGRAM, 0);
-        if (h->fd < 0) { free(h); return NULL; }
+        if (h->fd == PP_INVALID_SOCKET) { free(h); return NULL; }
 
         struct sockaddr_in addr4;
         memset(&addr4, 0, sizeof(addr4));
@@ -102,11 +100,11 @@ pompom_host_t *pompom_host_create(const uint8_t key[8], uint16_t port) {
         addr4.sin_port = htons(port);
         addr4.sin_addr.s_addr = INADDR_ANY;
         if (bind(h->fd, (struct sockaddr *)&addr4, sizeof(addr4)) < 0) {
-            close(h->fd); free(h); return NULL;
+            pp_close_socket(h->fd); free(h); return NULL;
         }
     } else {
         int off = 0;
-        setsockopt(h->fd, IPPROTO_IPV6, IPV6_V6ONLY, &off, sizeof(off));
+        setsockopt(h->fd, IPPROTO_IPV6, IPV6_V6ONLY, (const char *)&off, sizeof(off));
 
         struct sockaddr_in6 addr6;
         memset(&addr6, 0, sizeof(addr6));
@@ -114,7 +112,7 @@ pompom_host_t *pompom_host_create(const uint8_t key[8], uint16_t port) {
         addr6.sin6_port = htons(port);
         addr6.sin6_addr = in6addr_any;
         if (bind(h->fd, (struct sockaddr *)&addr6, sizeof(addr6)) < 0) {
-            close(h->fd); free(h); return NULL;
+            pp_close_socket(h->fd); free(h); return NULL;
         }
     }
 
@@ -123,7 +121,7 @@ pompom_host_t *pompom_host_create(const uint8_t key[8], uint16_t port) {
 
 void pompom_host_destroy(pompom_host_t *h) {
     if (!h) return;
-    close(h->fd);
+    pp_close_socket(h->fd);
     free(h);
 }
 
@@ -135,13 +133,13 @@ int pompom_host_recv(pompom_host_t *h, uint32_t *peer_id,
 
     for (;;) {
         struct pollfd pfd = { .fd = h->fd, .events = POLLIN };
-        int ready = poll(&pfd, 1, timeout_ms);
+        int ready = pp_poll(&pfd, 1, timeout_ms);
         if (ready < 0) return -1;
         if (ready == 0) return 0;
 
         struct sockaddr_storage from;
         socklen_t fromlen = sizeof(from);
-        ssize_t n = recvfrom(h->fd, raw, sizeof(raw), 0,
+        ssize_t n = recvfrom(h->fd, (char *)raw, sizeof(raw), 0,
                               (struct sockaddr *)&from, &fromlen);
         if (n < (ssize_t)POMPOM_HDR_SIZE) continue;
 
@@ -157,12 +155,12 @@ int pompom_host_recv(pompom_host_t *h, uint32_t *peer_id,
             int alen = pompom_pkt_accept(&p->session, raw, (size_t)n,
                                           accept_buf, sizeof(accept_buf));
             if (alen > 0)
-                sendto(h->fd, accept_buf, (size_t)alen, 0,
+                sendto(h->fd, (const char *)accept_buf, (size_t)alen, 0,
                        (struct sockaddr *)&from, fromlen);
             continue;   /* handshake consumed, wait for DATA */
         }
 
-        if (!p) continue;   /* unknown peer, not HELLO — drop */
+        if (!p) continue;   /* unknown peer, not HELLO -- drop */
 
         /* Decode packet */
         uint8_t pkt_type;
@@ -196,7 +194,7 @@ int pompom_host_send(pompom_host_t *h, uint32_t peer_id,
                                      data, len, pkt, sizeof(pkt));
     if (pkt_len < 0) return -1;
 
-    ssize_t sent = sendto(h->fd, pkt, (size_t)pkt_len, 0,
+    ssize_t sent = sendto(h->fd, (const char *)pkt, (size_t)pkt_len, 0,
                            (struct sockaddr *)&p->addr, p->addr_len);
     return sent > 0 ? 0 : -1;
 }
@@ -220,7 +218,7 @@ void pompom_host_kick(pompom_host_t *h, uint32_t peer_id) {
     int pkt_len = pompom_pkt_encode(&p->session, POMPOM_PKT_CLOSE,
                                      NULL, 0, pkt, sizeof(pkt));
     if (pkt_len > 0)
-        sendto(h->fd, pkt, (size_t)pkt_len, 0,
+        sendto(h->fd, (const char *)pkt, (size_t)pkt_len, 0,
                (struct sockaddr *)&p->addr, p->addr_len);
     remove_peer(h, p);
 }
@@ -228,5 +226,3 @@ void pompom_host_kick(pompom_host_t *h, uint32_t peer_id) {
 int pompom_host_peer_count(const pompom_host_t *h) {
     return h->peer_count;
 }
-
-#endif /* NO_POSIX_SOCKETS */

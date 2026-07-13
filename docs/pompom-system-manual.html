@@ -1,0 +1,986 @@
+<!doctype html><html><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>pompom — System Manual</title>
+<style>
+:root{
+  --paper:#f4f6f6; --surface:#fff; --surface-2:#eaeeef;
+  --ink:#14181a; --ink-2:#48555a; --ink-3:#6d7b7f;
+  --rule:#d3dadb; --rule-2:#e3e8e9;
+  --accent:#0d5c63; --accent-soft:#e0eded;
+  --ok:#2f6f4e; --ok-bg:#e4efe8;
+  --partial:#8a5a12; --partial-bg:#f3ebdc;
+  --stub:#9a3b34; --stub-bg:#f4e3e1;
+  --code-bg:#eef1f1;
+}
+@media (prefers-color-scheme:dark){
+  :root{
+    --paper:#0e1214; --surface:#161b1e; --surface-2:#1d2427;
+    --ink:#dde3e3; --ink-2:#9aa8ab; --ink-3:#78868a;
+    --rule:#2b3438; --rule-2:#212a2d;
+    --accent:#5cbfb4; --accent-soft:#122a2b;
+    --ok:#63b98c; --ok-bg:#14261d;
+    --partial:#d09a4a; --partial-bg:#2a2113;
+    --stub:#d97b70; --stub-bg:#2b1917;
+    --code-bg:#1a2124;
+  }
+}
+:root[data-theme="dark"]{
+  --paper:#0e1214; --surface:#161b1e; --surface-2:#1d2427;
+  --ink:#dde3e3; --ink-2:#9aa8ab; --ink-3:#78868a;
+  --rule:#2b3438; --rule-2:#212a2d;
+  --accent:#5cbfb4; --accent-soft:#122a2b;
+  --ok:#63b98c; --ok-bg:#14261d;
+  --partial:#d09a4a; --partial-bg:#2a2113;
+  --stub:#d97b70; --stub-bg:#2b1917;
+  --code-bg:#1a2124;
+}
+:root[data-theme="light"]{
+  --paper:#f4f6f6; --surface:#fff; --surface-2:#eaeeef;
+  --ink:#14181a; --ink-2:#48555a; --ink-3:#6d7b7f;
+  --rule:#d3dadb; --rule-2:#e3e8e9;
+  --accent:#0d5c63; --accent-soft:#e0eded;
+  --ok:#2f6f4e; --ok-bg:#e4efe8;
+  --partial:#8a5a12; --partial-bg:#f3ebdc;
+  --stub:#9a3b34; --stub-bg:#f4e3e1;
+  --code-bg:#eef1f1;
+}
+*{box-sizing:border-box}
+body{
+  margin:0;background:var(--paper);color:var(--ink);
+  font-family:system-ui,-apple-system,"Segoe UI",sans-serif;
+  font-size:16px;line-height:1.6;
+  -webkit-font-smoothing:antialiased;
+}
+.wrap{display:grid;grid-template-columns:250px minmax(0,1fr);gap:0;max-width:1240px;margin:0 auto}
+@media (max-width:900px){.wrap{grid-template-columns:1fr}nav.rail{position:static!important;height:auto!important;border-right:0!important;border-bottom:1px solid var(--rule)}}
+nav.rail{
+  position:sticky;top:0;height:100vh;overflow-y:auto;
+  padding:2.2rem 1.2rem 3rem;border-right:1px solid var(--rule);
+  font-size:.82rem;
+}
+nav.rail .brand{font-family:Palatino,"Iowan Old Style","Palatino Linotype",Georgia,serif;font-size:1.35rem;color:var(--ink);line-height:1.2;margin-bottom:.2rem}
+nav.rail .brandsub{color:var(--ink-3);font-size:.72rem;letter-spacing:.09em;text-transform:uppercase;margin-bottom:1.6rem}
+nav.rail a{display:block;color:var(--ink-2);text-decoration:none;padding:.28rem 0;border-left:2px solid transparent;padding-left:.7rem;margin-left:-.7rem}
+nav.rail a:hover{color:var(--accent);border-left-color:var(--accent)}
+nav.rail a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+nav.rail .grp{color:var(--ink-3);text-transform:uppercase;letter-spacing:.1em;font-size:.68rem;margin:1.4rem 0 .4rem;font-weight:600}
+main{padding:2.6rem 2.4rem 6rem;min-width:0}
+@media (max-width:900px){main{padding:1.6rem 1.1rem 4rem}}
+h1{font-family:Palatino,"Iowan Old Style",Georgia,serif;font-weight:500;font-size:2.5rem;line-height:1.12;margin:0 0 .5rem;text-wrap:balance;letter-spacing:-.01em}
+h2{font-family:Palatino,"Iowan Old Style",Georgia,serif;font-weight:500;font-size:1.72rem;line-height:1.2;margin:3.6rem 0 .3rem;text-wrap:balance;padding-top:1.4rem;border-top:1px solid var(--rule)}
+h3{font-family:Palatino,"Iowan Old Style",Georgia,serif;font-weight:500;font-size:1.24rem;margin:2.2rem 0 .4rem;text-wrap:balance}
+h4{font-size:.79rem;text-transform:uppercase;letter-spacing:.1em;color:var(--ink-3);margin:1.6rem 0 .5rem;font-weight:600}
+p,li{max-width:68ch}
+p{margin:.75rem 0}
+main>section{max-width:100%}
+code,kbd{font-family:ui-monospace,SFMono-Regular,"SF Mono",Menlo,monospace;font-size:.855em;font-variant-numeric:tabular-nums}
+p code,li code,td code,th code{background:var(--code-bg);padding:.1em .34em;border-radius:3px}
+.lede{font-size:1.09rem;color:var(--ink-2);max-width:66ch}
+.eyebrow{font-size:.72rem;letter-spacing:.14em;text-transform:uppercase;color:var(--accent);font-weight:600;margin-bottom:.7rem}
+.tbl{overflow-x:auto;margin:1.1rem 0;border:1px solid var(--rule);border-radius:5px;background:var(--surface)}
+table{border-collapse:collapse;width:100%;font-size:.855rem}
+th{text-align:left;font-weight:600;font-size:.7rem;text-transform:uppercase;letter-spacing:.07em;color:var(--ink-3);padding:.6rem .8rem;border-bottom:1px solid var(--rule);white-space:nowrap;background:var(--surface-2)}
+td{padding:.52rem .8rem;border-bottom:1px solid var(--rule-2);vertical-align:top}
+tr:last-child td{border-bottom:0}
+td code{white-space:nowrap}
+.num{font-variant-numeric:tabular-nums;text-align:right}
+.chip{display:inline-block;font-size:.66rem;font-weight:600;letter-spacing:.05em;text-transform:uppercase;padding:.13rem .45rem;border-radius:3px;white-space:nowrap;font-family:ui-monospace,monospace}
+.c-ok{background:var(--ok-bg);color:var(--ok)}
+.c-partial{background:var(--partial-bg);color:var(--partial)}
+.c-stub{background:var(--stub-bg);color:var(--stub)}
+.card{background:var(--surface);border:1px solid var(--rule);border-radius:5px;padding:1rem 1.2rem;margin:1.1rem 0}
+.card.sev{border-left:3px solid var(--accent)}
+.card.sev-warn{border-left:3px solid var(--partial)}
+.card.sev-stub{border-left:3px solid var(--stub)}
+.card.sev-ok{border-left:3px solid var(--ok)}
+.card h4{margin-top:0}
+pre{background:var(--code-bg);border:1px solid var(--rule);border-radius:5px;padding:.9rem 1rem;overflow-x:auto;margin:1rem 0;line-height:1.5}
+pre code{font-size:.8rem}
+.layers{display:flex;flex-direction:column;gap:0;margin:1.4rem 0;border:1px solid var(--rule);border-radius:5px;overflow:hidden}
+.layer{display:grid;grid-template-columns:2.2rem 1fr;gap:1rem;padding:.9rem 1.1rem;background:var(--surface);border-bottom:1px solid var(--rule-2);align-items:baseline}
+.layer:last-child{border-bottom:0}
+.layer .n{font-family:ui-monospace,monospace;font-size:.8rem;color:var(--accent);font-weight:600}
+.layer .nm{font-weight:600}
+.layer .ds{color:var(--ink-2);font-size:.88rem;margin-top:.15rem}
+.legend{display:flex;gap:1.2rem;flex-wrap:wrap;margin:1rem 0;font-size:.82rem;color:var(--ink-2)}
+.legend span{display:flex;gap:.4rem;align-items:center}
+hr.soft{border:0;border-top:1px solid var(--rule-2);margin:2rem 0}
+a{color:var(--accent)}
+.foot{margin-top:4rem;padding-top:1.4rem;border-top:1px solid var(--rule);color:var(--ink-3);font-size:.82rem}
+</style></head><body>
+<div class="wrap">
+<nav class="rail">
+  <div class="brand">pompom</div>
+  <div class="brandsub">System Manual</div>
+
+  <div class="grp">Orientation</div>
+  <a href="#overview">Overview</a>
+  <a href="#reading">How to read this</a>
+  <a href="#architecture">Architecture</a>
+  <a href="#maturity">Maturity &amp; status</a>
+
+  <div class="grp">Cryptographic core</div>
+  <a href="#cipher">Rolling block cipher</a>
+  <a href="#cascade">Cascade &amp; S-boxes</a>
+  <a href="#blockn">Batched keystream (blockN)</a>
+  <a href="#padlock">Digital padlock</a>
+  <a href="#profile">Speed profiling</a>
+
+  <div class="grp">Transport</div>
+  <a href="#proto">Wire protocol &amp; session</a>
+  <a href="#net">Host / client sockets</a>
+  <a href="#stream">Event stream</a>
+  <a href="#pipe">Reliable pipe &amp; SHA-256</a>
+  <a href="#proxy">Proxy</a>
+  <a href="#wal">Write-ahead log</a>
+  <a href="#accel">Acceleration dispatch</a>
+
+  <div class="grp">Interfaces</div>
+  <a href="#api">Public API surface</a>
+  <a href="#build">Build system</a>
+  <a href="#security">Security caveats</a>
+
+  <div class="grp">Reference</div>
+  <a href="#glossary-types">Glossary · Types</a>
+  <a href="#glossary-fns">Glossary · Functions</a>
+  <a href="#glossary-const">Glossary · Constants</a>
+  <a href="#glossary-globals">Glossary · Globals</a>
+  <a href="#glossary-cli">Glossary · CLI / build vars</a>
+  <a href="#limitations">Limitations</a>
+</nav>
+<main>
+
+<section id="overview">
+  <div class="eyebrow">CuteHeart Exosystems — pompom Brief</div>
+  <h1>pompom — an 8-lane rolling stream cipher and messaging transport</h1>
+  <p class="lede">pompom is a small, dependency-free C11 + assembly library that turns
+  an 8-byte pre-shared key into an encrypted UDP session. It couples a bespoke
+  8-lane keystream generator (hand-written NEON / AES-NI assembly, with scalar
+  fallbacks) to a compact 10-byte wire protocol, a host/client socket layer, and
+  optional event-stream, reliable-pipe, and state-checkpoint conveniences. It
+  ships as the static archive <code>libpompom.a</code>.</p>
+
+  <p>This manual is written <em>from the source</em>. Where the checked-in prose
+  (<code>pp-README.md</code>, <code>CLAUDE.md</code>) and the actual code disagree,
+  this document follows the code and flags the discrepancy. The most important such
+  disagreement: those documents describe a 32-byte-key AEAD with a 16-byte
+  authentication tag. <strong>The code that exists implements neither.</strong> The
+  real key is 8 bytes and there is no message-authentication tag anywhere in the
+  packet format. See <a href="#security">Security caveats</a>.</p>
+
+  <div class="card sev-stub">
+    <h4>Honesty notice — this is a home-grown cipher</h4>
+    <p>pompom is a <em>custom</em> stream cipher with no external review, no security
+    proof, and no standardized construction underneath it. It reuses the AES S-box
+    tables and the AES round instructions as a nonlinear layer, but it is <em>not</em>
+    AES and inherits none of AES's analysis. Treat it as an experiment and a
+    performance study, not as a vetted replacement for TLS or libsodium, regardless
+    of what the repo's marketing copy claims.</p>
+  </div>
+</section>
+
+<section id="reading">
+  <h2>How to read this document</h2>
+  <div class="card sev">
+    <h4>Reading guide</h4>
+    <p>The document moves from the cryptographic core outward to the transport and
+    then to build/packaging. Every function, struct, constant, and flag named here
+    was read out of the tree; file locations are given so you can jump to the source.
+    The <a href="#glossary-types">Glossary</a> at the end is the exhaustive index —
+    if you only want "what is this symbol", start there.</p>
+    <p>Status chips (<span class="chip c-ok">ok</span>
+    <span class="chip c-partial">partial</span>
+    <span class="chip c-stub">stub</span>) mark maturity throughout. They reflect
+    what the code actually does, not what comments aspire to. A feature described in a
+    header comment but not implemented in the <code>.c</code> file is marked
+    <span class="chip c-stub">stub</span> and called out in prose.</p>
+  </div>
+</section>
+
+<section id="architecture">
+  <h2>Architecture</h2>
+  <p>pompom is a stack. The bottom is a deterministic keystream generator; each layer
+  above adds framing, session state, sockets, and application patterns. Only the two
+  cascade primitives and the batched <code>pompom_blockN</code> are written in
+  assembly; everything else is portable C.</p>
+
+  <div class="layers">
+    <div class="layer"><div class="n">07</div><div><div class="nm">Application patterns — <code>stream.h</code>, <code>pipe.c</code>, <code>event.c</code></div><div class="ds">Fire-and-forget typed events, a TCP-like reliable pipe with SHA-256 integrity, and a TCP-relay proxy. All ride inside encrypted DATA payloads.</div></div></div>
+    <div class="layer"><div class="n">06</div><div><div class="nm">Sockets — <code>net.h</code>, <code>host.c</code>, <code>client.c</code></div><div class="ds">UDP host (up to 64 peers, IPv6 with v4 fallback) and client. Handshakes handled transparently; recv only surfaces decrypted DATA.</div></div></div>
+    <div class="layer"><div class="n">05</div><div><div class="nm">Session &amp; wire protocol — <code>proto.h</code>, <code>proto.c</code></div><div class="ds">10-byte big-endian header, HELLO/ACCEPT handshake, per-direction cipher states, sequence-number replay rejection.</div></div></div>
+    <div class="layer"><div class="n">04</div><div><div class="nm">Persistence — <code>wal.h</code>, <code>wal.c</code></div><div class="ds">Append-only write-ahead log of cipher-state checkpoints with CRC-8 per entry, for crash recovery.</div></div></div>
+    <div class="layer"><div class="n">03</div><div><div class="nm">Cipher — <code>cipher.h</code>, <code>cipher.c</code></div><div class="ds">Turns key+nonce into a 16-byte-per-block keystream; XORs it over the payload. Drives the cascade and the cross-lane diffusion.</div></div></div>
+    <div class="layer"><div class="n">02</div><div><div class="nm">Padlock / profiling — <code>padlock.h</code>, <code>profile.h</code></div><div class="ds">A combination-lock abstraction over the same 8 lanes, plus keystroke-timing "speed band" mixing. Adjacent use of the primitives, not on the encryption path.</div></div></div>
+    <div class="layer"><div class="n">01</div><div><div class="nm">SIMD primitives — <code>accel.h</code>, <code>accel.c</code>, <code>asm/*</code></div><div class="ds">The two per-lane cascades and the batched keystream loop, in aarch64 NEON+Crypto, x86-64 / x86-32 SSSE3+AES-NI, and a portable scalar fallback. Runtime CPU dispatch.</div></div></div>
+  </div>
+
+  <p>Data flows top-to-bottom on send and bottom-to-top on receive. An application
+  calls <code>pompom_client_send</code>; that becomes a <code>pompom_pkt_encode</code>
+  DATA packet; the payload is XORed with keystream from <code>pompom_crypt</code>,
+  which pulls 16-byte blocks from <code>pompom_blockN</code>, which repeatedly runs the
+  X and Y cascades. The header is prepended in cleartext and the datagram goes out.</p>
+</section>
+
+<section id="maturity">
+  <h2>Maturity &amp; status legend</h2>
+  <p>These marks are used consistently for the rest of the manual.</p>
+  <div class="legend">
+    <span><span class="chip c-ok">ok</span> implemented, exercised by tests/stress suite</span>
+    <span><span class="chip c-partial">partial</span> works but simplified or incomplete vs its own docstring</span>
+    <span><span class="chip c-stub">stub</span> declared / scaffolded but the described behaviour is absent</span>
+  </div>
+  <div class="tbl"><table>
+    <thead><tr><th>Subsystem</th><th>Status</th><th>Note</th></tr></thead>
+    <tbody>
+      <tr><td>Rolling cipher + keystream</td><td><span class="chip c-ok">ok</span></td><td>C reference and asm <code>blockN</code> are bit-exact (KAT battery in <code>blockn_equiv.c</code>).</td></tr>
+      <tr><td>ARM64 NEON+Crypto cascades / blockN</td><td><span class="chip c-ok">ok</span></td><td>Primary optimized path; used on Apple Silicon.</td></tr>
+      <tr><td>x86-64 AES-NI cascades / blockN</td><td><span class="chip c-ok">ok</span></td><td>Cascades in asm plus a hand-written asm <code>pompom_blockN</code> (<code>asm/x86_64/blockn.asm</code>), bit-exact with the C reference (<code>blockn_equiv.c</code>). x86-32 still loops the single-block path.</td></tr>
+      <tr><td>x86 SSE2 (XMM) / ARM NEON cascades</td><td><span class="chip c-ok">ok</span></td><td>SSE2 and NEON-without-crypto cascades vectorise the rotate/salt with a scalar S-box gather; selected as <code>POMPOM_ACCEL_XMM</code> / <code>POMPOM_ACCEL_NEON</code> when AES(-NI) is absent. Bit-exact with scalar.</td></tr>
+      <tr><td>Scalar fallback</td><td><span class="chip c-ok">ok</span></td><td>Pure C via <code>pompom_mutate_x/y</code>; correct on any target.</td></tr>
+      <tr><td>Wire protocol + handshake</td><td><span class="chip c-partial">partial</span></td><td>Encrypts and rejects replays, but has <strong>no authentication tag</strong>. Ciphertext is malleable.</td></tr>
+      <tr><td>Host / client sockets</td><td><span class="chip c-ok">ok</span></td><td>Multi-peer echo, handshake, kick all exercised in the stress suite.</td></tr>
+      <tr><td>Event stream</td><td><span class="chip c-partial">partial</span></td><td>Emit/receive work; subscribe filtering is client-side only, host ignores subscriptions.</td></tr>
+      <tr><td>Reliable pipe</td><td><span class="chip c-partial">partial</span></td><td>Chunk/ACK/retransmit/SHA-256 present; window bookkeeping is simplistic and FIN hash is sent but never verified against the receiver's running hash.</td></tr>
+      <tr><td>Proxy (TCP relay)</td><td><span class="chip c-partial">partial</span></td><td>Full bidirectional relay implemented: <code>pompom_proxy_serve</code> accepts a FLAG_PROXY pipe, TCP-connects to the matched rule's target, and tunnels bytes both ways (verified end-to-end). Single-tunnel-per-call, single-threaded.</td></tr>
+      <tr><td>Write-ahead log</td><td><span class="chip c-ok">ok</span></td><td>Checkpoint/recover/truncate implemented; note it stores cipher state in plaintext.</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section id="cipher">
+  <h2>The rolling block cipher <span class="chip c-ok">ok</span></h2>
+  <p>Source: <code>src/cipher.c</code>, <code>include/pompom/cipher.h</code>. This is the
+  heart of pompom. It is a stateful keystream generator: from an 8-byte key and a
+  4-byte nonce it produces an endless sequence of 16-byte keystream blocks, and
+  encryption is simply <code>ciphertext = plaintext XOR keystream</code>. Because XOR
+  is its own inverse, <code>pompom_crypt</code> serves as both encrypt and decrypt.</p>
+
+  <h3>State</h3>
+  <p>The whole cipher fits in <code>pompom_state_t</code>: a single <code>front</code>
+  byte, an 8-byte <code>lane[]</code> array (the eponymous eight lanes), a 32-bit
+  counter <code>t</code>, and the original <code>seed</code>. That is 14 bytes of live
+  state (plus padding). The lanes carry most of the entropy; <code>front</code> is a
+  chaining byte that couples successive blocks; <code>t</code> is a block counter that
+  is folded into the output so identical lane states at different times still diverge.</p>
+
+  <h3>Initialization</h3>
+  <p><code>pompom_init</code> seeds <code>seed</code> and <code>front</code> from the XOR
+  of the four nonce bytes, packs the nonce big-endian into <code>t</code>, and copies
+  the 8 key bytes directly into the 8 lanes — <code>lane[i] = key[i]</code>. There is
+  <em>no key schedule</em>: the key is the initial lane state. It then discards 4
+  keystream blocks as a warm-up so that the cross-lane diffusion (below) has mixed the
+  key across all lanes before any output is used.</p>
+
+  <h3>One block step</h3>
+  <p><code>pompom_block</code> advances the state once and emits 16 bytes. The step is,
+  in order:</p>
+  <pre><code>1. cascade_x(lane[])          per-lane ROL8 + salt + S-box (all 8 lanes)
+2. lane[i] ^= ROL8(t>>(i&3), y_rot[i])   inject the block counter
+3. cascade_y(lane[])          per-lane ROR8 + salt + S-box (S-boxes swapped)
+4. front = Sx[ ROL8(front ^ lane[0], 3) ^ 0xB7 ]   evolve the chaining byte
+5. mix = front ^ lane[0..7];  lane[i] ^= mix        cross-lane diffusion
+6. t++
+7. emit ks[0..15]</code></pre>
+
+  <p>Step 2 is a neat algebraic trick. <code>cascade_y</code> uses a fixed per-lane
+  salt, so to fold in the time byte the C code pre-XORs <code>ROL8(t_mix, y_rot)</code>
+  into the lane <em>before</em> the ROR8, relying on the identity
+  <code>ROR(s ^ ROL(tm,r), r) ^ salt = ROR(s,r) ^ (salt ^ tm)</code>. The comment in
+  <code>cipher.c</code> spells out the proof. This is why the batched asm carries a
+  dedicated <code>y_rot</code> table (<code>ppN_yrot</code>).</p>
+
+  <h3>Cross-lane diffusion — step 5, and why it exists</h3>
+  <p>The comment is explicit about the design reasoning: without step 5 the eight lanes
+  evolve independently and a one-bit key change only avalanches to about 10% of output
+  bits. Step 5 folds all lanes plus <code>front</code> into a single byte <code>mix</code>
+  and XORs it back into every lane, so a change anywhere reaches everywhere within one
+  block. The 4-block warm-up in <code>pompom_init</code> is sized so this reaches the
+  stated ~50% avalanche before the first real block. The stress suite's
+  <code>avalanche: 1-bit key diff</code> test checks this property.</p>
+
+  <h3>Keystream layout</h3>
+  <p>Of the 16 emitted bytes, the first nine are direct state (<code>front</code> then
+  <code>lane[0..7]</code>). The remaining seven (<code>ks[9..15]</code>) are derived by
+  XORing lane pairs together with time-dependent terms (<code>t&amp;0xFF</code>,
+  <code>t&gt;&gt;8</code>, <code>t*13</code>, <code>t*7</code>). This stretches 9 bytes
+  of state into a full 16-byte block. Note the direct exposure: <code>ks[1..8]</code>
+  are the raw post-diffusion lane bytes, so the keystream reveals internal state
+  directly — a property a serious cipher would avoid, and part of why this construction
+  is unproven.</p>
+
+  <h3>Bulk encryption</h3>
+  <p><code>pompom_crypt</code> generates keystream in batches of <code>BATCH = 64</code>
+  blocks (1&nbsp;KiB on the stack) via <code>pompom_blockN</code>, XORs it over the
+  input, and handles a trailing partial block separately. The batch size is a
+  cache/stack tradeoff, not a security parameter. Bit-exactness of the batched path
+  against the single-block reference is verified by <code>test/blockn_equiv.c</code>.</p>
+</section>
+
+<section id="cascade">
+  <h2>The cascade and the S-boxes <span class="chip c-ok">ok</span></h2>
+  <p>Source: <code>asm/arm/cascade_simd.S</code>, <code>asm/x86_64/cascade_simd.asm</code>,
+  <code>asm/x86_32/cascade_simd.asm</code>, scalar in <code>src/accel.c</code>; per-lane
+  scalar primitives in <code>asm/*/padlock_core.*</code>.</p>
+
+  <p>A "cascade" applies one nonlinear mutation to all eight lanes at once. There are two
+  directions:</p>
+  <pre><code>mutate_x(state, rot, salt, sbox_id):  ROL8(state, rot) ^ salt  ->  sbox[sbox_id]
+mutate_y(state, rot, salt, sbox_id):  ROR8(state, rot) ^ salt  ->  sbox[sbox_id]</code></pre>
+
+  <p>Each lane has its own rotation width, XOR salt, and S-box assignment, fixed in the
+  <code>LANES[8]</code> table (duplicated in <code>cipher.c</code> and <code>accel.c</code>,
+  and encoded as vector constants in the asm). The rotation widths are small primes/odds
+  (1,2,3,4,5,6,7,5) so that repeated application does not fall into a short rotational
+  orbit.</p>
+
+  <h3>Two S-boxes, from AES</h3>
+  <p>The nonlinear layer is two 256-byte tables laid out contiguously: <code>sbox_x</code>
+  (the AES forward S-box) at offset 0 and <code>sbox_y</code> (the AES inverse S-box) at
+  offset 256. <code>sbox_id * 256</code> selects between them branchlessly. Even lanes and
+  odd lanes get opposite S-boxes, and the X and Y cascades swap which parity gets which —
+  so a lane sees forward-then-inverse or inverse-then-forward across a block, never the
+  same table twice in a row.</p>
+
+  <h3>Using the AES instructions as a lookup engine</h3>
+  <p>The clever part of the NEON path: rather than a memory gather, it uses the CPU's AES
+  round instructions to <em>compute</em> the S-box. <code>AESE</code> performs
+  SubBytes+ShiftRows and <code>AESD</code> performs InvSubBytes+InvShiftRows against a
+  zero round key. The code scatters the 8 lane bytes into the positions of a 16-byte AES
+  state with <code>TBL</code>, runs <code>AESE</code>/<code>AESD</code>, then gathers the
+  results back — the <code>ShiftRows</code> permutation means the eight results land at
+  known scattered offsets (<code>{0,13,10,7}</code> after AESE, <code>{0,5,10,15}</code>
+  after AESD), which the gather masks undo. The x86 paths do the same with
+  <code>AESENCLAST</code>/<code>AESDECLAST</code> and <code>PSHUFB</code>.</p>
+
+  <div class="card sev-warn">
+    <h4>Why x86 rotation is scalar</h4>
+    <p>The x86 asm comment notes it plainly: SSE/AVX has no per-byte variable shift
+    instruction, so the per-lane ROL/ROR is done with scalar integer code and only the
+    scatter/gather and S-box use SSSE3/AES-NI. NEON has <code>ushl</code> (per-lane
+    variable shift), so ARM does the rotation in-vector. This is a real ISA difference,
+    not a shortcut.</p>
+  </div>
+
+  <h3>Leaf-function discipline</h3>
+  <p>The ARM cascades are documented as AAPCS64-clean leaf functions: they touch only
+  caller-saved vector registers (<code>v0-v7</code>, <code>v16-v20</code>), so there is no
+  <code>d8-d15</code> save/restore prologue. This keeps the per-call overhead near zero,
+  which matters because the cipher calls them twice per 16-byte block.</p>
+</section>
+
+<section id="blockn">
+  <h2>Batched keystream — <code>pompom_blockN</code> <span class="chip c-ok">ok</span></h2>
+  <p>Source: <code>asm/arm/blockn.S</code> (aarch64) and <code>asm/x86_64/blockn.asm</code>
+  (x86-64, gated behind AES-NI via a small C dispatcher in <code>cipher.c</code>); C fallback
+  in <code>cipher.c</code> for x86-32 / scalar targets. The x86-64 asm mirrors the arm loop:
+  scalar per-lane rotation, SSSE3 scatter/gather, AES-NI S-box, with the whole cipher state
+  and every constant kept resident across the batch.</p>
+
+  <p><code>pompom_blockN(st, ks, nblocks)</code> is the performance path: it inlines the
+  entire per-block step (both cascades, the time-mix, the front evolution, the cross-lane
+  diffusion, and the 16-byte extraction) into one assembly loop, keeping the whole cipher
+  state in registers and loading every constant — TBL masks, cascade params, time-mix
+  rotates, S-box base — exactly once before the loop. There is no prologue spill because
+  no callee-saved registers are used.</p>
+
+  <div class="card sev">
+    <h4>Why the unroll factor is 2, not 8</h4>
+    <p>The source is candid about a negative optimization result. The cipher is a serial
+    state-dependency chain — each block depends on the previous block's state — so it is
+    latency-bound, not throughput-bound. The comment records that a sweep over unroll
+    factors 1/2/4/8 found the sweet spot at 1-2, and that &ge;4 <em>regresses</em> from
+    register pressure and I-cache pressure. <code>PP_UNROLL</code> defaults to 2. This is
+    exactly the kind of "the constant is what it is because bigger bought nothing"
+    reasoning worth preserving.</p>
+  </div>
+
+  <p>The asm hard-codes the <code>pompom_state_t</code> layout (<code>front</code>@0,
+  <code>lane</code>@1, <code>t</code>@12) — a comment marks it "verified". Any change to
+  the struct would silently corrupt this routine, which is why the equivalence test also
+  compares final state, not just keystream.</p>
+
+  <h3>The equivalence battery</h3>
+  <p><code>test/blockn_equiv.c</code> is the guard rail. It runs three layers, all of which
+  must pass or "the asm has silently forked the cipher": (1) cross-impl — 2000 random
+  states plus some large counts, comparing both the full keystream and the final
+  <code>(front,lane,t)</code>; (2) locked-in known-answer FNV-1a digests at 1/2/7/8/15/16/31/32
+  blocks (these catch drift in <em>either</em> implementation); (3) encrypt→decrypt
+  roundtrip at awkward partial sizes (0,1,2,7,…,4097) with the asm result required to
+  byte-match the C <code>pompom_crypt</code>.</p>
+</section>
+
+<section id="padlock">
+  <h2>The digital padlock <span class="chip c-ok">ok</span></h2>
+  <p>Source: <code>src/padlock.c</code>, <code>include/pompom/padlock.h</code>. The padlock
+  is a separate abstraction that reuses the same 8 lanes and the same cascade primitives,
+  modelling a physical combination lock. It is <em>not</em> on the encryption path — it is
+  an authentication/gating gadget.</p>
+
+  <p><code>pompom_lock_init</code> sets all 8 lanes and a target to a seed.
+  <code>pompom_dial</code> walks a key string: each alphabetic character maps to a
+  "dial position" (a=1..z=26), and alternating characters rotate the lanes in the X then Y
+  direction by that many cascade steps (<code>dir</code> toggles). Non-letters are skipped.
+  <code>pompom_lock_set</code> snapshots the current state as the <code>target</code> and
+  resets <code>state</code> to the seed; <code>pompom_lock_try</code> re-dials and checks
+  whether <code>state</code> reached <code>target</code>.</p>
+
+  <div class="card sev">
+    <h4>Constant-time compare</h4>
+    <p><code>pompom_lock_try</code> ORs all eight per-lane differences into a
+    <code>volatile</code> accumulator and returns it, rather than early-exiting on the first
+    mismatch. The <code>volatile</code> and the OR-fold keep the comparison timing
+    independent of <em>where</em> the mismatch is — a deliberate constant-time check. The
+    stress suite's <code>lock_try constant time</code> test measures this.</p>
+  </div>
+</section>
+
+<section id="profile">
+  <h2>Speed-band profiling <span class="chip c-partial">partial</span></h2>
+  <p>Source: <code>src/profile.c</code>, <code>include/pompom/profile.h</code>. This layer
+  binds <em>keystroke timing</em> into the padlock state — a rhythm-as-secret gadget on top
+  of the passphrase.</p>
+
+  <p><code>pompom_quantize_band</code> buckets an inter-keypress interval into four
+  logarithmic bands: SLOW (&ge;800&nbsp;ms), MEDIUM (200-800), FAST (50-200), BURST
+  (&lt;50). The header explains the boundaries are logarithmic "to match human perception"
+  and the wide windows give natural tolerance — you reproduce the <em>feel</em>, not exact
+  timings.</p>
+
+  <p><code>pompom_dial_profiled</code> is <code>pompom_dial</code> plus a per-character
+  step: before rotating for each character it XORs a band-specific 8-byte spread
+  (<code>BAND_SPREAD[band]</code>) into all lanes. The rows of that table are chosen for
+  high pairwise Hamming distance so different bands drive maximally divergent state after
+  the S-box nonlinearity. Same passphrase + same rhythm → same final state; same passphrase
+  + different rhythm → different state.</p>
+
+  <p><code>pompom_profile_capture</code> / <code>pompom_profile_match</code> expose the band
+  sequence explicitly (up to <code>POMPOM_MAX_SEGMENTS</code> = 32) for applications that
+  want explicit tolerance control. <code>pompom_profile_match</code> is written
+  constant-time-ish: it always scans all segments and accumulates a <code>fail</code> flag,
+  allowing a per-band <code>tolerance</code>. Marked partial because it is a standalone
+  gadget with no consumer inside the library — nothing in the transport path calls it.</p>
+</section>
+
+<section id="proto">
+  <h2>Wire protocol &amp; session <span class="chip c-partial">partial</span></h2>
+  <p>Source: <code>src/proto.c</code>, <code>include/pompom/proto.h</code>. This layer is
+  transport-agnostic: it turns a session and a payload into bytes and back, with no
+  sockets involved. <code>host.c</code> / <code>client.c</code> wrap it in UDP.</p>
+
+  <h3>Header</h3>
+  <p>Every packet begins with a 10-byte, big-endian header:</p>
+  <pre><code> 0      2    3    4        8      10
+ +------+----+----+--------+------+
+ |"PP"  |type|flag|  seq   | len  |
+ +------+----+----+--------+------+
+ magic=0x5050  type  flags  u32   u16</code></pre>
+  <p><code>magic</code> is the ASCII "PP" (<code>POMPOM_PROTO_MAGIC</code> = 0x5050).
+  <code>type</code> is one of HELLO/ACCEPT/DATA/PING/CLOSE. <code>seq</code> is the
+  sender's monotonic sequence number. <code>len</code> is payload length, capped at
+  <code>POMPOM_MAX_PAYLOAD</code> = 1460 (sized to fit a 1500-byte MTU after IP+UDP).</p>
+
+  <h3>Handshake</h3>
+  <p>A single round trip: client sends <code>HELLO</code> with a random 4-byte nonce;
+  server replies <code>ACCEPT</code> with its own random 4-byte nonce and immediately
+  derives session state; client calls <code>pompom_pkt_finish</code> on the ACCEPT and
+  derives the matching state. Both HELLO and ACCEPT are <em>cleartext</em> — there is no
+  certificate, no key exchange, no PKI. Authenticity rests entirely on both sides already
+  sharing the 8-byte PSK.</p>
+
+  <h3>Directional key derivation</h3>
+  <p><code>derive_session</code> builds two 4-byte nonces from the client and server
+  nonces: <code>c2s[i] = client[i] ^ server[i]</code> and <code>s2c[i] = ~c2s[i]</code>.
+  It then runs <code>pompom_init</code> twice — once for the transmit direction, once for
+  receive — so each direction has an independent keystream. The <code>is_server</code>
+  flag only decides which of c2s/s2c becomes tx vs rx, so both peers agree on directions.
+  Both sequence counters start at 1 and <code>established</code> is set.</p>
+
+  <div class="card sev-warn">
+    <h4>No authentication — this is the single most important protocol fact</h4>
+    <p><code>pompom_pkt_decode</code> validates the magic, checks length bounds, and
+    (for encrypted types) requires <code>seq == rx_seq</code>, then XOR-decrypts. There is
+    <strong>no MAC and no tag</strong>. A stream cipher without authentication is
+    malleable: an attacker who flips a ciphertext bit flips the corresponding plaintext bit
+    and the packet still "decodes successfully". The stress test named
+    <code>bit-flip in ciphertext</code> only observes that the recovered plaintext is
+    <em>different</em> from the original — it does not (and cannot, with this format) detect
+    tampering cryptographically. The README/CLAUDE claim of a "16-byte AEAD tag" is not in
+    the code.</p>
+  </div>
+
+  <h3>Replay / ordering</h3>
+  <p>Replay protection is the strict <code>seq == rx_seq</code> check: any packet that is
+  not the exact next expected sequence number is dropped. This rejects replays and
+  reordering, but it also means the rolling cipher <em>cannot tolerate loss</em> — over
+  lossy UDP a single dropped DATA packet desynchronizes the keystream and every subsequent
+  packet fails to decode. The header comment acknowledges "rolling cipher requires
+  sequential processing". This is why the reliable-pipe layer exists on top.</p>
+
+  <h3>Randomness</h3>
+  <p><code>fill_random</code> uses <code>BCryptGenRandom</code> on Windows,
+  <code>randomGet</code> on Switch, and <code>/dev/urandom</code> on POSIX. The POSIX path
+  does not check the return of <code>read()</code> — if the read were short or failed, the
+  nonce buffer would be left partly/fully unset. Combined with 4-byte nonces this is a real
+  robustness gap (see <a href="#security">Security caveats</a>).</p>
+</section>
+
+<section id="net">
+  <h2>Host &amp; client sockets <span class="chip c-ok">ok</span></h2>
+  <p>Source: <code>src/host.c</code>, <code>src/client.c</code>, <code>include/pompom/net.h</code>,
+  platform shims in <code>include/pompom/compat.h</code>.</p>
+
+  <h3>Host</h3>
+  <p><code>pompom_host_create</code> opens a UDP socket. It tries <code>AF_INET6</code>
+  first and, on success, clears <code>IPV6_V6ONLY</code> so a single socket serves both v4
+  and v6 clients; if v6 is unavailable it falls back to <code>AF_INET</code>. Peers live in
+  a fixed array of <code>POMPOM_MAX_PEERS</code> = 64 slots, each holding the peer's
+  address, its own <code>pompom_session_t</code>, and a monotonically assigned id.</p>
+
+  <p><code>pompom_host_recv</code> is the event loop primitive: it polls, receives a
+  datagram, and looks the sender up by address. A HELLO from an unknown address allocates a
+  peer and replies ACCEPT inline (the handshake is consumed, never surfaced). PING and CLOSE
+  are handled internally (CLOSE removes the peer). Only decrypted DATA is returned to the
+  caller along with the peer id. Unknown non-HELLO senders are silently dropped.
+  <code>pompom_host_send</code> / <code>_broadcast</code> encrypt as DATA and
+  <code>sendto</code>; <code>pompom_host_kick</code> sends a CLOSE and frees the slot.</p>
+
+  <h3>Client</h3>
+  <p><code>pompom_client_connect</code> resolves the host with <code>getaddrinfo</code>
+  (family-agnostic), <code>connect()</code>s the UDP socket so it can use plain
+  <code>send/recv</code>, then performs the handshake synchronously with a 3-second timeout
+  on the ACCEPT. <code>pompom_client_destroy</code> best-effort sends a CLOSE.
+  <code>_send</code>/<code>_recv</code> mirror the host side; PING is skipped and CLOSE
+  turns into a -1 return.</p>
+
+  <p>The included <code>examples/host.c</code> is a complete echo server (binds :9900, key
+  "pompom!!"), demonstrating the whole loop in ~50 lines. The stress suite exercises 4
+  concurrent clients and a 65-client peer-exhaustion case.</p>
+</section>
+
+<section id="stream">
+  <h2>Event stream <span class="chip c-partial">partial</span></h2>
+  <p>Source: <code>src/event.c</code>, <code>include/pompom/stream.h</code>. A
+  fire-and-forget, WSS/SSE-like layer: the host emits typed events, clients receive them,
+  no ACKs or ordering beyond UDP. Each event is <code>[event_type:u16 BE][payload]</code>
+  carried inside an ordinary encrypted DATA packet.</p>
+
+  <p><code>pompom_event_emit</code> broadcasts to all peers; <code>_emit_to</code> targets
+  one. <code>pompom_event_recv</code> receives a DATA packet and splits off the leading
+  2-byte type. User event codes start at <code>POMPOM_EVT_USER</code> = 0x0100.</p>
+
+  <div class="card sev-warn">
+    <h4>Subscription is advisory only</h4>
+    <p>The docstring promises server-side filtering by subscribed types, but the code is
+    explicit that "for v1 filtering is client-side". <code>pompom_event_subscribe</code>
+    just sends the type list as a DATA packet; the host does not record subscriptions and
+    keeps broadcasting everything. <code>pompom_event_unsubscribe</code> is literally an
+    alias for subscribe. So a client filters incoming events itself; the bandwidth savings
+    the header implies are not realized.</p>
+  </div>
+</section>
+
+<section id="pipe">
+  <h2>Reliable pipe &amp; embedded SHA-256 <span class="chip c-partial">partial</span></h2>
+  <p>Source: <code>src/pipe.c</code>, <code>include/pompom/stream.h</code>. A TCP-like
+  chunked byte stream multiplexed over one pompom session, for file transfer and large
+  payloads. Up to <code>POMPOM_PIPE_MAX_STREAMS</code> = 16 concurrent streams, chunks of
+  <code>POMPOM_PIPE_CHUNK_SIZE</code> = 1400 bytes, a sliding window of
+  <code>POMPOM_PIPE_WINDOW</code> = 16 chunks, and a <code>POMPOM_PIPE_RETRANSMIT_MS</code>
+  = 500 ms retransmit timeout.</p>
+
+  <h3>Message types</h3>
+  <p>Inside the encrypted payload, the first byte is a discriminator: PIPE_OPEN (0x20),
+  PIPE_CHUNK (0x21), PIPE_ACK (0x22), PIPE_FIN (0x23), PIPE_RST (0x24). OPEN carries stream
+  id, flags, total size, and a name; CHUNK carries stream id, chunk seq, and data; ACK
+  carries cumulative ack seq and a window; FIN carries a 32-byte SHA-256.</p>
+
+  <h3>Flow</h3>
+  <p><code>pompom_pipe_write</code> blocks for window space (draining ACKs and retransmitting
+  expired chunks), then sends the next chunk and records it in a 16-slot send buffer keyed
+  by <code>seq % WINDOW</code>. <code>pompom_pipe_read</code> delivers in-order chunks from a
+  32-slot receive buffer, polling for more when the next expected seq is not yet present, and
+  ACKs each chunk immediately. <code>pompom_pipe_finish</code> drains outstanding ACKs and
+  sends a FIN with the running SHA-256 of everything written.</p>
+
+  <h3>Embedded SHA-256</h3>
+  <p><code>pipe.c</code> carries a self-contained, standard SHA-256 (the FIPS constants, the
+  standard round with <code>CH/MAJ/EP0/EP1/SIG0/SIG1</code> macros) — no external dependency,
+  consistent with the project's no-deps rule. Both sender and receiver keep a running digest
+  (<code>sha_send</code> / <code>sha_recv</code>).</p>
+
+  <div class="card sev-warn">
+    <h4>Integrity hash is computed but not enforced</h4>
+    <p>The sender transmits its SHA-256 in the FIN, and the receiver maintains
+    <code>sha_recv</code>, but <code>process_incoming</code> only sets <code>finished = 1</code>
+    on FIN — it never finalizes <code>sha_recv</code> and compares it against the FIN hash.
+    So the promised end-to-end integrity check is scaffolded but not actually performed. The
+    window/ack bookkeeping is also simplistic (e.g. <code>window_base</code> is advanced by a
+    linear loop and <code>recv_count</code> is tracked but unused). Marked partial. The stress
+    suite's 32&nbsp;KB file-transfer test passes over loopback where loss and reordering do not
+    stress these paths.</p>
+  </div>
+</section>
+
+<section id="proxy">
+  <h2>Proxy <span class="chip c-partial">partial</span></h2>
+  <p>Source: bottom of <code>src/pipe.c</code>, declarations in <code>stream.h</code>. The
+  header describes an "incoming proxy" that tunnels external TCP through pompom: the host
+  registers <code>name → host:port</code> rules, accepts a FLAG_PROXY pipe, connects to the
+  target TCP service, and relays bidirectionally.</p>
+
+  <p>The relay is implemented. <code>pompom_proxy_add_rule</code> / <code>_remove_rule</code>
+  store entries in the file-static <code>proxy_rules[]</code> array;
+  <code>pompom_proxy_connect</code> opens a pipe with the PROXY flag; and the new
+  <code>pompom_proxy_serve(pipe, idle_ms)</code> drives the tunnel: it looks up the accepted
+  pipe's service name among the rules, TCP-connects (<code>getaddrinfo</code> +
+  <code>connect</code>) to that rule's <code>target_host:target_port</code>, sets the socket
+  non-blocking, and shuttles bytes both ways — <code>pompom_pipe_read</code> → TCP
+  <code>send</code>, and non-blocking TCP <code>recv</code> → <code>pompom_pipe_write</code> —
+  until either side closes or the idle timeout fires, then sends a FIN and closes the socket.
+  Verified end-to-end (client → encrypted UDP pipe → host → plaintext TCP echo server → back)
+  on both arm64 and x86-64.</p>
+
+  <div class="card sev-warn">
+    <h4>Single-tunnel, single-threaded</h4>
+    <p><code>pompom_proxy_serve</code> handles one accepted proxy pipe per call on the calling
+    thread and shares the host's UDP socket via <code>pompom_host_recv/send</code>, so it is
+    intended for one active tunnel at a time (run it on a dedicated thread per accepted pipe
+    for concurrency). It inherits the reliable pipe's loopback-tested window bookkeeping; the
+    FIN SHA-256 is still not enforced (see Reliable pipe).</p>
+  </div>
+</section>
+
+<section id="wal">
+  <h2>Write-ahead log <span class="chip c-ok">ok</span></h2>
+  <p>Source: <code>src/wal.c</code>, <code>include/pompom/wal.h</code>. An append-only log of
+  cipher-state checkpoints for crash recovery. The file starts with an 8-byte header
+  (<code>magic</code> = <code>POMPOM_WAL_MAGIC</code> "PPWL", version 1) followed by fixed
+  16-byte entries.</p>
+
+  <p>Each entry packs the recoverable cipher state — <code>t</code> (4), <code>front</code> (1),
+  <code>lane[8]</code>, <code>seed</code> (1) — plus a 1-byte CRC and a pad byte, exactly 16
+  bytes so entries stay naturally aligned. The CRC is CRC-8/CCITT (poly 0x07) computed over
+  the entry up to the crc field. <code>pompom_wal_checkpoint</code> <code>pwrite</code>s the
+  next slot and <code>fsync</code>s. <code>pompom_wal_recover</code> scans backward from the
+  newest entry and returns the first CRC-valid one, skipping torn tail writes.
+  <code>pompom_wal_truncate</code> resets to header-only after a clean recovery.</p>
+
+  <p>Platform note: on Switch, <code>pread</code>/<code>pwrite</code> are declared by newlib
+  but not implemented, so <code>wal.c</code> provides seek-based shims. On Windows it includes
+  a shared <code>win_posix.h</code> shim (which lives outside this repo, in the MoeNix tree).</p>
+
+  <div class="card sev-warn">
+    <h4>WAL stores state in the clear</h4>
+    <p>The checkpoint is the raw cipher state with only a CRC for integrity — no encryption.
+    Anyone who can read the WAL file can reconstruct the keystream from that point. The file
+    is opened <code>0600</code>, but the contents are not protected beyond filesystem
+    permissions.</p>
+  </div>
+</section>
+
+<section id="accel">
+  <h2>Acceleration dispatch <span class="chip c-ok">ok</span></h2>
+  <p>Source: <code>src/accel.c</code>, <code>include/pompom/accel.h</code>. A tiny runtime
+  dispatcher that picks the cascade implementation once and caches it in two function
+  pointers (<code>fn_x</code>, <code>fn_y</code>).</p>
+
+  <p>On aarch64 it selects the AES (Crypto Extensions) cascades when available — always on
+  Apple Silicon; on Linux it consults <code>getauxval(AT_HWCAP) &amp; HWCAP_AES</code> and, if
+  crypto is absent, falls back to the NEON cascades. On x86 it runs <code>cpuid</code> leaf 1:
+  ECX bit 25 selects the AES-NI cascades, else EDX bit 26 (SSE2) selects the XMM cascades,
+  else scalar. The first call to <code>pompom_cascade_x/y</code> lazily triggers detection.</p>
+
+  <div class="card sev-ok">
+    <h4>All five accel levels are now reachable</h4>
+    <p><code>accel.h</code> defines five levels and every one can now be selected:
+    <code>POMPOM_ACCEL_AES</code> (ARM+crypto), <code>POMPOM_ACCEL_NEON</code> (ARM NEON, no
+    crypto), <code>POMPOM_ACCEL_AESNI</code> (x86 AES-NI), <code>POMPOM_ACCEL_XMM</code> (x86
+    SSE2, no AES-NI), and <code>POMPOM_ACCEL_NONE</code> (scalar). The XMM and NEON cascades
+    (<code>pompom_cascade_x/y_xmm</code> in <code>accel.c</code>, guarded by ISA) vectorise the
+    per-lane rotate and salt-XOR (SSE2 per-lane multiply / NEON <code>vshl</code>) and finish
+    with a scalar S-box gather, since neither ISA offers a vector S-box (PSHUFB is SSSE3, AESE
+    is Crypto-Ext). Both are bit-exact with the scalar cascade (verified over millions of
+    random inputs, and XMM directly against the AES-NI cascade).</p>
+  </div>
+</section>
+
+<section id="security">
+  <h2>Security model &amp; caveats <span class="chip c-partial">read carefully</span></h2>
+  <p>pompom is a <strong>bespoke, non-standard</strong> stream cipher. It has not been
+  externally reviewed and should be treated as experimental. The sections below describe
+  what the source actually does so its properties can be judged honestly, not marketed.</p>
+
+  <h4>Keystream construction</h4>
+  <p>The core is an 8-lane byte state (<code>pompom_state_t.lane</code>) plus a rolling
+  <code>front</code> byte and a 32-bit counter <code>t</code>. Each block step (<code>pompom_block</code>,
+  <code>src/cipher.c</code>) runs an X cascade over all 8 lanes, XOR-injects the counter into the
+  lanes (<code>lane[i] ^= ROL8(t&gt;&gt;(i&amp;3), y_rot)</code>), runs a Y cascade, folds
+  <code>lane[0]</code> into <code>front</code> via <code>pompom_mutate_x</code>, then performs a
+  <strong>cross-lane diffusion</strong>: every lane and <code>front</code> are XOR-folded into one
+  <code>mix</code> byte that is XOR'd back into all lanes. The source documents why this exists —
+  without it the 8 lanes evolve independently and key avalanche is only ~10%; with it avalanche
+  reaches ~50% within 4 warmup blocks. <code>pompom_init</code> runs exactly those 4 warmup blocks
+  and discards their output before any keystream is used.</p>
+  <p>A 16-byte keystream block is emitted per step: bytes 0–8 are <code>front</code> and the 8 lanes
+  directly; bytes 9–15 are derived by cross-lane XORs mixed with the low bytes of <code>t</code> (and
+  <code>t*13</code>, <code>t*7</code>). Encryption is keystream XOR, so <code>pompom_crypt</code> is its
+  own inverse.</p>
+
+  <div class="card sev-warn">
+    <h4>Small key and nonce space</h4>
+    <p>The cipher key is <strong>8 bytes</strong> (one seed byte per lane) and the nonce is
+    <strong>4 bytes</strong>. <code>pompom_init</code> collapses the 4 nonce bytes into a single
+    <code>seed</code> byte (<code>nonce[0]^…^nonce[3]</code>) for <code>front</code>, while keeping the
+    full 32-bit value in <code>t</code>. A 64-bit key is far below modern margins, and a 32-bit nonce
+    invites reuse under long-lived sessions. Treat pompom as obfuscation/lightweight confidentiality,
+    not as a replacement for a vetted AEAD.</p>
+  </div>
+
+  <div class="card sev-warn">
+    <h4>No authentication / integrity on DATA packets</h4>
+    <p><code>pompom_pkt_decode</code> (<code>src/proto.c</code>) validates the 2-byte magic, checks the
+    sequence number, and decrypts — but there is <strong>no MAC</strong>. A DATA payload can be bit-flipped
+    in transit and will decrypt to correspondingly flipped plaintext undetected. Integrity exists only at
+    the reliable-pipe layer, and only end-to-end: <code>pompom_pipe_finish</code> sends a SHA-256 of the
+    whole stream in the FIN packet (software SHA-256 in <code>src/pipe.c</code>). There is no per-packet
+    authenticator anywhere.</p>
+  </div>
+
+  <h4>Replay resistance</h4>
+  <p>Because the cipher is a rolling state, decryption is inherently sequential: <code>pompom_pkt_decode</code>
+  rejects any packet whose <code>seq</code> ≠ the expected <code>rx_seq</code>. This blocks replays and
+  reordering as a side effect of the design, but it also means a single dropped UDP datagram desynchronizes
+  the DATA stream (see Limitations).</p>
+
+  <h4>Handshake &amp; key derivation</h4>
+  <p>The handshake is a 2-message exchange (HELLO → ACCEPT) carrying 4-byte random nonces in the clear.
+  <code>derive_session</code> (<code>src/proto.c</code>) mixes the two nonces per byte
+  (<code>combined = client_n[i] ^ server_n[i]</code>) into a client→server nonce and its bitwise complement
+  for server→client, then seeds two independent cipher states (tx/rx) from the shared 8-byte PSK. There is
+  <strong>no forward secrecy</strong> and no key confirmation — a passive observer who later learns the PSK
+  can decrypt recorded traffic, since the nonces were sent in cleartext.</p>
+
+  <div class="card sev-warn">
+    <h4>Randomness source is unchecked</h4>
+    <p><code>fill_random</code> (<code>src/proto.c</code>) uses <code>BCryptGenRandom</code> on Windows,
+    <code>randomGet</code> on Switch, and <code>/dev/urandom</code> on POSIX. The POSIX path
+    <strong>ignores the return values</strong> of <code>open</code>/<code>read</code>: if
+    <code>/dev/urandom</code> is unavailable the nonce buffer is left as-is rather than failing closed.</p>
+  </div>
+
+  <h4>Timing-profiled unlock (<code>padlock</code> / <code>profile</code>)</h4>
+  <p>The padlock is a separate, non-cipher primitive: an 8-lane combination lock whose state is driven by a
+  passphrase via <code>pompom_dial</code>, matched against a stored <code>target</code> with
+  <code>pompom_lock_try</code>. The profile layer additionally quantizes inter-keystroke timing into 2-bit
+  speed bands (SLOW/MEDIUM/FAST/BURST) and XOR-mixes each band into all lanes before the cascade, so the
+  same passphrase typed at a different rhythm yields a different final state. This is a
+  <em>usability/entropy-from-timing</em> feature, not a cryptographic KDF.</p>
+</section>
+
+<section id="api">
+  <h2>Public API surface</h2>
+  <p>Exports grouped by header. All functions are C ABI; the library builds to a single
+  <code>libpompom.a</code>.</p>
+
+  <h4>Cipher — <code>pompom/cipher.h</code></h4>
+  <div class="tbl"><table>
+  <thead><tr><th>Signature</th><th>Purpose</th></tr></thead><tbody>
+  <tr><td><code>void pompom_init(pompom_state_t*, const uint8_t key[8], const uint8_t nonce[4])</code></td><td>Seed the 8 lanes from key, seed front+counter from nonce, run 4 discarded warmup blocks.</td></tr>
+  <tr><td><code>void pompom_crypt(pompom_state_t*, const uint8_t *in, uint8_t *out, size_t len)</code></td><td>XOR keystream over <code>len</code> bytes (encrypt = decrypt). Bulk path uses <code>pompom_blockN</code>.</td></tr>
+  <tr><td><code>void pompom_block(pompom_state_t*, uint8_t ks[16])</code></td><td>Advance one step, emit a 16-byte keystream block. Exposed for tests/diagnostics.</td></tr>
+  <tr><td><code>void pompom_blockN(pompom_state_t*, uint8_t *ks, uint32_t nblocks)</code></td><td>Batched keystream (arm64 + x86-64 asm; x86-32/scalar loop the single-block path). Bit-exact with N× <code>pompom_block</code>.</td></tr>
+  </tbody></table></div>
+
+  <h4>Padlock — <code>pompom/padlock.h</code></h4>
+  <div class="tbl"><table>
+  <thead><tr><th>Signature</th><th>Purpose</th></tr></thead><tbody>
+  <tr><td><code>void pompom_lock_init(pompom_lock_t*, uint8_t seed)</code></td><td>Initialize an 8-lane lock from a seed.</td></tr>
+  <tr><td><code>void pompom_rotate_x/y(pompom_lock_t*, uint8_t steps)</code></td><td>Rotate the lock through the X / Y mutation cascade by <code>steps</code>.</td></tr>
+  <tr><td><code>void pompom_dial(pompom_lock_t*, const char *key, size_t len)</code></td><td>Drive the lock state from a passphrase.</td></tr>
+  <tr><td><code>void pompom_lock_set(pompom_lock_t*)</code></td><td>Freeze current state as the unlock target.</td></tr>
+  <tr><td><code>int pompom_lock_try(const pompom_lock_t*)</code></td><td>Return whether current state matches the target.</td></tr>
+  <tr><td><code>uint8_t pompom_mutate_x/y(uint8_t state, rot, salt, sbox_id)</code></td><td>Arch asm primitive: one byte mutation (rotate + salt + S-box). Internal.</td></tr>
+  </tbody></table></div>
+
+  <h4>Profile — <code>pompom/profile.h</code></h4>
+  <div class="tbl"><table>
+  <thead><tr><th>Signature</th><th>Purpose</th></tr></thead><tbody>
+  <tr><td><code>uint8_t pompom_quantize_band(uint64_t interval_us)</code></td><td>Map a keystroke interval to a 2-bit speed band.</td></tr>
+  <tr><td><code>void pompom_dial_profiled(pompom_lock_t*, const char*, size_t, const uint64_t *intervals_us)</code></td><td>Like <code>pompom_dial</code> but XOR-mixes each char's speed band into all lanes first.</td></tr>
+  <tr><td><code>void pompom_profile_capture(pompom_profile_t*, const char*, size_t, const uint64_t*)</code></td><td>Record the band sequence for a passphrase+timing.</td></tr>
+  <tr><td><code>int pompom_profile_match(const pompom_profile_t *ref, *attempt, uint8_t tolerance)</code></td><td>Compare two band sequences within ±tolerance bands.</td></tr>
+  </tbody></table></div>
+
+  <h4>Acceleration — <code>pompom/accel.h</code></h4>
+  <div class="tbl"><table>
+  <thead><tr><th>Signature</th><th>Purpose</th></tr></thead><tbody>
+  <tr><td><code>int pompom_accel_detect(void)</code></td><td>Return the selected accel level (cached after first call).</td></tr>
+  <tr><td><code>const char *pompom_accel_name(int)</code></td><td>Human name for an accel level.</td></tr>
+  <tr><td><code>void pompom_cascade_x/y(uint8_t states[8])</code></td><td>Dispatched cascade over all 8 lanes (SIMD when available).</td></tr>
+  <tr><td><code>void pompom_cascade_x/y_aes(uint8_t[8])</code></td><td>ARM NEON + Crypto-Extensions S-box variant.</td></tr>
+  <tr><td><code>void pompom_cascade_x/y_aesni(uint8_t[8])</code></td><td>x86 SSSE3 + AES-NI S-box variant.</td></tr>
+  </tbody></table></div>
+
+  <h4>Protocol / session — <code>pompom/proto.h</code></h4>
+  <div class="tbl"><table>
+  <thead><tr><th>Signature</th><th>Purpose</th></tr></thead><tbody>
+  <tr><td><code>void pompom_session_init(pompom_session_t*, const uint8_t key[8])</code></td><td>Zero the session, store the pre-shared key.</td></tr>
+  <tr><td><code>void pompom_session_reset(pompom_session_t*)</code></td><td>Clear cipher state, keep the key.</td></tr>
+  <tr><td><code>int pompom_pkt_hello(pompom_session_t*, uint8_t *out, size_t)</code></td><td>Client: emit HELLO with a fresh random nonce.</td></tr>
+  <tr><td><code>int pompom_pkt_accept(pompom_session_t*, const uint8_t *hello, size_t, uint8_t *out, size_t)</code></td><td>Server: consume HELLO, derive keys, emit ACCEPT.</td></tr>
+  <tr><td><code>int pompom_pkt_finish(pompom_session_t*, const uint8_t *accept, size_t)</code></td><td>Client: consume ACCEPT, derive keys, mark established.</td></tr>
+  <tr><td><code>int pompom_pkt_encode(pompom_session_t*, uint8_t type, const uint8_t*, size_t, uint8_t*, size_t)</code></td><td>Build header + encrypt payload for a DATA/PING/CLOSE packet.</td></tr>
+  <tr><td><code>int pompom_pkt_decode(pompom_session_t*, const uint8_t*, size_t, uint8_t *type, uint8_t*, size_t*)</code></td><td>Validate magic, enforce seq, decrypt. No MAC.</td></tr>
+  </tbody></table></div>
+
+  <h4>Transport — <code>pompom/net.h</code>, <code>pompom/stream.h</code>, <code>pompom/wal.h</code></h4>
+  <div class="tbl"><table>
+  <thead><tr><th>Signature</th><th>Purpose</th></tr></thead><tbody>
+  <tr><td><code>pompom_host_t *pompom_host_create(const uint8_t key[8], uint16_t port)</code></td><td>Bind a UDP host; handshakes handled internally.</td></tr>
+  <tr><td><code>int pompom_host_recv / _send / _broadcast(...)</code></td><td>Receive next DATA payload / send / broadcast to peers.</td></tr>
+  <tr><td><code>void pompom_host_kick(pompom_host_t*, uint32_t peer)</code> · <code>int pompom_host_peer_count(...)</code></td><td>Disconnect a peer (sends CLOSE) / count connected peers.</td></tr>
+  <tr><td><code>pompom_client_t *pompom_client_connect(key, host, port)</code></td><td>Connect + full handshake inside connect().</td></tr>
+  <tr><td><code>int pompom_client_send / _recv(...)</code></td><td>Send / receive DATA payloads.</td></tr>
+  <tr><td><code>int pompom_event_emit / _emit_to / _subscribe / _unsubscribe / _recv(...)</code></td><td>Fire-and-forget typed event stream (SSE/WSS-like), with per-client type subscriptions.</td></tr>
+  <tr><td><code>pompom_pipe_t *pompom_pipe_open / _open_to / _accept(...)</code></td><td>Reliable chunked byte stream (TCP-like): windowed, retransmitting, SHA-256 on FIN.</td></tr>
+  <tr><td><code>int pompom_pipe_write / _read / _finish(...)</code> · <code>pompom_pipe_close</code></td><td>Write/read reassembled data; finish sends integrity hash; close frees.</td></tr>
+  <tr><td><code>int pompom_proxy_add_rule / _remove_rule(...)</code> · <code>pompom_proxy_connect(...)</code></td><td>Tunnel external TCP through an encrypted proxy pipe (name → host:port).</td></tr>
+  <tr><td><code>pompom_wal_t *pompom_wal_open(...)</code> · <code>_checkpoint / _recover / _truncate / _count / _close</code></td><td>Write-ahead log of cipher state for crash recovery (fsync'd).</td></tr>
+  </tbody></table></div>
+</section>
+
+<section id="build">
+  <h2>Build system &amp; place in cutestack</h2>
+  <p>pompom is a <strong>standalone base library</strong> in the cutestack graph — it has no sibling
+  dependencies. It is consumed downstream: <code>chxx</code> links it (alongside <code>xcess</code>,
+  <code>lsc</code>, <code>catime</code>, and <code>cutecontainer</code>) to provide the optional-encryption
+  layer of the unified codec, via a flat <code>../pompom</code> reference.</p>
+
+  <p>The <code>Makefile</code> builds a single static archive <code>build/libpompom.a</code> from the C
+  sources in <code>src/</code> plus the arch-specific asm. Architecture is auto-detected from
+  <code>uname -m</code> and normalized: <code>aarch64</code>/<code>arm64</code> → <code>arm</code>,
+  <code>i686</code>/<code>i386</code> → <code>x86_32</code>. Cross-compilation is driven by a
+  <code>TOOLCHAIN=</code> include that overrides <code>CC</code>/<code>AR</code>/<code>AS</code>.</p>
+
+  <div class="tbl"><table>
+  <thead><tr><th>Arch</th><th>Assembler</th><th>Flags</th><th>Asm sources</th></tr></thead><tbody>
+  <tr><td><code>arm</code> (AArch64)</td><td>the C compiler (<code>AS := $(CC)</code>)</td><td><code>-march=armv8-a+crypto</code> off Darwin; Darwin needs no flag</td><td><code>asm/arm/{blockn,cascade_simd,padlock_core}.S</code></td></tr>
+  <tr><td><code>x86_64</code></td><td><code>nasm</code></td><td><code>-f elf64</code> / <code>-f macho64 -DMACOS</code> on Darwin</td><td><code>asm/x86_64/{cascade_simd,padlock_core}.asm</code></td></tr>
+  <tr><td><code>x86_32</code></td><td><code>nasm</code> + <code>-m32</code></td><td><code>-f elf32</code> / <code>-f macho32 -DMACOS</code></td><td><code>asm/x86_32/{cascade_simd,padlock_core}.asm</code></td></tr>
+  </tbody></table></div>
+
+  <p>C is built with <code>-Wall -Wextra -Werror</code>. There is no <code>blockN</code> asm on x86 — that
+  path loops the (SIMD-accelerated) single-block routine, and a separate build under <code>switch/</code>
+  targets the Nintendo Switch via libnx (<code>__SWITCH__</code> paths in <code>compat.h</code>).
+  <code>PUBLISHING.md</code> covers release packaging.</p>
+</section>
+
+<section id="glossary-types">
+  <h2>Glossary — structures &amp; types</h2>
+  <div class="tbl"><table>
+  <thead><tr><th>Type</th><th>Where</th><th>Meaning</th></tr></thead><tbody>
+  <tr><td><code>pompom_state_t</code></td><td>cipher.h</td><td>Cipher core: <code>front</code> byte, 8 <code>lane</code> bytes, 32-bit counter <code>t</code>, <code>seed</code>.</td></tr>
+  <tr><td><code>lane_cfg_t</code></td><td>cipher.c / accel.c (static)</td><td>Per-lane constants: X/Y rotation, salt, and S-box id used by the cascades.</td></tr>
+  <tr><td><code>pompom_lock_t</code></td><td>padlock.h</td><td>Combination lock: 8-byte <code>state</code>, 8-byte <code>target</code>, <code>seed</code>.</td></tr>
+  <tr><td><code>pompom_profile_t</code></td><td>profile.h</td><td>Captured speed-band sequence (<code>bands[32]</code>, <code>len</code>) for timing-tolerant matching.</td></tr>
+  <tr><td><code>pompom_session_t</code></td><td>proto.h</td><td>Full session: tx/rx cipher states, seq counters, 8-byte PSK, established flag, local/remote nonces.</td></tr>
+  <tr><td><code>pompom_proxy_rule_t</code></td><td>net.h/stream.h</td><td>Named proxy mapping: service <code>name</code> → <code>target_host</code>:<code>target_port</code>.</td></tr>
+  <tr><td><code>pompom_host_t</code> / <code>pompom_client_t</code></td><td>net.h (opaque)</td><td>UDP server / client handles; internals hidden in <code>src/host.c</code> / <code>client.c</code>.</td></tr>
+  <tr><td><code>pompom_pipe_t</code></td><td>stream.h (opaque)</td><td>One reliable multiplexed byte stream (windowed, retransmitting).</td></tr>
+  <tr><td><code>pompom_wal_t</code></td><td>wal.h (opaque)</td><td>Write-ahead log handle for cipher-state checkpointing.</td></tr>
+  <tr><td><code>sha256_ctx</code></td><td>pipe.c (static)</td><td>Software SHA-256 context used only for pipe end-to-end integrity.</td></tr>
+  <tr><td><code>peer_t</code></td><td>host.c (static)</td><td>Server-side per-peer record: address, id, session.</td></tr>
+  <tr><td><code>pp_socket_t</code></td><td>compat.h</td><td>Portable socket type (<code>SOCKET</code> on Windows, <code>int</code> elsewhere).</td></tr>
+  </tbody></table></div>
+</section>
+
+<section id="glossary-fns">
+  <h2>Glossary — internal functions</h2>
+  <p>Public API is in the <a href="#api">API section</a>; this table covers the file-static helpers a
+  newcomer will meet when reading the source.</p>
+  <div class="tbl"><table>
+  <thead><tr><th>Function</th><th>Where</th><th>Meaning</th></tr></thead><tbody>
+  <tr><td><code>rol8(v, n)</code></td><td>cipher.c</td><td>8-bit rotate-left; compensates for the fixed Y-cascade salt when injecting the counter.</td></tr>
+  <tr><td><code>cascade_x_scalar / cascade_y_scalar</code></td><td>accel.c</td><td>Portable no-SIMD fallback cascades over 8 lanes.</td></tr>
+  <tr><td><code>derive_session</code></td><td>proto.c</td><td>Mix client+server nonces into directional nonces, seed tx/rx states, mark established.</td></tr>
+  <tr><td><code>fill_random</code></td><td>proto.c</td><td>Fill a buffer with OS randomness (BCrypt / randomGet / /dev/urandom).</td></tr>
+  <tr><td><code>write_hdr / put16 / put32 / get16 / get32</code></td><td>proto.c</td><td>Big-endian wire header (de)serialization.</td></tr>
+  <tr><td><code>pp_put16..64 / pp_get16..64</code></td><td>pipe.c</td><td>Big-endian field codecs for pipe wire formats.</td></tr>
+  <tr><td><code>sha256_init / _block / _update / _final</code></td><td>pipe.c</td><td>Software SHA-256 for the pipe FIN integrity hash.</td></tr>
+  <tr><td><code>next_stream_id / now_ms</code></td><td>pipe.c</td><td>Allocate a stream id; monotonic millisecond clock for retransmit timing.</td></tr>
+  <tr><td><code>ev_put16 / ev_get16 / encode_event / encode_sub_list / emit_event_pkt</code></td><td>event.c</td><td>Event-stream wire encoding and emission.</td></tr>
+  <tr><td><code>find_peer_by_addr / _by_id / alloc_peer / remove_peer</code></td><td>host.c</td><td>Server-side peer table management.</td></tr>
+  </tbody></table></div>
+</section>
+
+<section id="glossary-const">
+  <h2>Glossary — constants &amp; macros</h2>
+  <div class="tbl"><table>
+  <thead><tr><th>Constant</th><th>Where</th><th>Meaning</th></tr></thead><tbody>
+  <tr><td><code>POMPOM_CIPHER_LANES</code> = 8</td><td>cipher.h</td><td>Number of cipher lanes (and key bytes).</td></tr>
+  <tr><td><code>POMPOM_BLOCK_SIZE</code> = 16</td><td>cipher.h</td><td>Keystream block size in bytes.</td></tr>
+  <tr><td><code>POMPOM_LANES</code> = 8</td><td>padlock.h</td><td>Padlock lane count.</td></tr>
+  <tr><td><code>POMPOM_ACCEL_NONE/NEON/AES/XMM/AESNI</code></td><td>accel.h</td><td>Accel levels 0–4. All five are now selectable at runtime (see Acceleration).</td></tr>
+  <tr><td><code>POMPOM_BAND_SLOW/MEDIUM/FAST/BURST</code></td><td>profile.h</td><td>2-bit speed bands with logarithmic boundaries (≥800ms / 200–800 / 50–200 / &lt;50ms).</td></tr>
+  <tr><td><code>POMPOM_MAX_SEGMENTS</code> = 32</td><td>profile.h</td><td>Max characters captured in a timing profile.</td></tr>
+  <tr><td><code>POMPOM_PROTO_MAGIC</code> = 0x5050</td><td>proto.h</td><td>"PP" wire magic (big-endian).</td></tr>
+  <tr><td><code>POMPOM_HDR_SIZE</code> = 10</td><td>proto.h</td><td>Packet header size: magic(2) type(1) flag(1) seq(4) len(2).</td></tr>
+  <tr><td><code>POMPOM_MAX_PAYLOAD</code> = 1460</td><td>proto.h</td><td>Max payload fitting a standard 1500-byte MTU.</td></tr>
+  <tr><td><code>POMPOM_PKT_HELLO/ACCEPT/DATA/PING/CLOSE</code></td><td>proto.h</td><td>Base packet types (0x00–0x04); HELLO/ACCEPT are cleartext.</td></tr>
+  <tr><td><code>POMPOM_PKT_EVENT/SUBSCRIBE/UNSUBSCRIBE</code></td><td>stream.h</td><td>Event-stream packet types (0x10–0x12).</td></tr>
+  <tr><td><code>POMPOM_PKT_PIPE_OPEN/CHUNK/ACK/FIN/RST</code></td><td>stream.h</td><td>Reliable-pipe packet types (0x20–0x24).</td></tr>
+  <tr><td><code>POMPOM_PIPE_CHUNK_SIZE</code> = 1400</td><td>stream.h</td><td>Max data bytes per pipe chunk (fits one packet).</td></tr>
+  <tr><td><code>POMPOM_PIPE_WINDOW</code> = 16</td><td>stream.h</td><td>Chunks in flight before backpressure.</td></tr>
+  <tr><td><code>POMPOM_PIPE_MAX_STREAMS</code> = 16</td><td>stream.h</td><td>Concurrent streams per session.</td></tr>
+  <tr><td><code>POMPOM_PIPE_RETRANSMIT_MS</code> = 500</td><td>stream.h</td><td>Retransmit timeout.</td></tr>
+  <tr><td><code>POMPOM_MAX_PEERS</code> = 64 · <code>POMPOM_MAX_SUBS</code> = 64 · <code>POMPOM_MAX_PROXY_RULES</code> = 16</td><td>net.h/stream.h</td><td>Fixed capacity limits for peers, subscriptions, proxy rules.</td></tr>
+  <tr><td><code>POMPOM_WAL_MAGIC</code> = 0x4C575050</td><td>wal.h</td><td>"PPWL" magic at the head of a WAL file.</td></tr>
+  </tbody></table></div>
+</section>
+
+<section id="glossary-globals">
+  <h2>Glossary — globals &amp; statics</h2>
+  <p>pompom has no cross-module mutable globals; the cipher is pure over caller-owned state. The only
+  file-scope mutable state is the accel dispatch cache.</p>
+  <div class="tbl"><table>
+  <thead><tr><th>Symbol</th><th>Where</th><th>Meaning</th></tr></thead><tbody>
+  <tr><td><code>fn_x</code>, <code>fn_y</code> (static ptr)</td><td>accel.c</td><td>Cached cascade implementations, set once on first use.</td></tr>
+  <tr><td><code>detected</code> (static int, = -1)</td><td>accel.c</td><td>Accel-detection latch; -1 until the first dispatch resolves it.</td></tr>
+  <tr><td><code>LANES[8]</code> (static const)</td><td>cipher.c &amp; accel.c</td><td>Immutable per-lane rotation/salt/S-box schedule driving the cascades.</td></tr>
+  <tr><td><code>BAND_SPREAD[4][8]</code> (static const)</td><td>profile.c</td><td>Per-band 8-lane XOR spread mixed in before the cascade in profiled dialing.</td></tr>
+  <tr><td><code>K[64]</code> (static const)</td><td>pipe.c</td><td>SHA-256 round constants.</td></tr>
+  <tr><td><code>inited</code> (function-static)</td><td>compat.h</td><td>One-shot guard so <code>pp_net_init</code> runs WSAStartup / socket init once.</td></tr>
+  </tbody></table></div>
+</section>
+
+<section id="glossary-cli">
+  <h2>Glossary — examples, switch app &amp; env</h2>
+  <p>pompom is a library; it ships no general CLI. The runnable entry points are demos and a platform port.</p>
+  <div class="tbl"><table>
+  <thead><tr><th>Entry point</th><th>Where</th><th>Meaning</th></tr></thead><tbody>
+  <tr><td><code>examples/host.c</code></td><td>examples/</td><td>Minimal echo host built on <code>pompom_host_*</code>.</td></tr>
+  <tr><td><code>examples/client.c</code></td><td>examples/</td><td>Minimal client using <code>pompom_client_connect/send/recv</code>.</td></tr>
+  <tr><td><code>switch/main.c</code> + <code>switch/Makefile</code></td><td>switch/</td><td>Nintendo Switch (libnx) build harness driving the same library through the <code>__SWITCH__</code> compat paths.</td></tr>
+  <tr><td><code>TOOLCHAIN=</code></td><td>Makefile</td><td>Make variable: include a toolchain <code>.mk</code> to cross-compile (overrides CC/AR/AS).</td></tr>
+  <tr><td><code>ARCH=</code></td><td>Makefile</td><td>Override the auto-detected arch (<code>arm</code> / <code>x86_64</code> / <code>x86_32</code>).</td></tr>
+  </tbody></table></div>
+  <p>No environment variables are read by the library at runtime; randomness comes from OS primitives, not env.</p>
+</section>
+
+<section id="limitations">
+  <h2>Current limitations</h2>
+  <div class="card sev-warn"><h4>Unreviewed, non-standard cipher</h4><p>A homebrew 8-lane byte cipher with a 64-bit key and 32-bit nonce. No external cryptanalysis. Use for obfuscation and lightweight confidentiality, not for protecting high-value secrets.</p></div>
+  <div class="card sev-warn"><h4>No packet authentication</h4><p>DATA packets carry no MAC. Tampering is undetected except by the pipe layer's end-of-stream SHA-256. There is no AEAD.</p></div>
+  <div class="card sev-warn"><h4>Fragile DATA stream on loss</h4><p>The rolling cipher requires strictly sequential <code>rx_seq</code>. A single dropped UDP datagram desynchronizes the raw DATA channel; only the reliable-pipe layer recovers via retransmission.</p></div>
+  <div class="card sev-warn"><h4>Randomness failures are silent</h4><p>The POSIX <code>fill_random</code> ignores <code>open</code>/<code>read</code> errors and does not fail closed.</p></div>
+  <div class="card sev-warn"><h4>SSE2/NEON cascades keep a scalar S-box</h4><p>The <code>POMPOM_ACCEL_XMM</code> / <code>POMPOM_ACCEL_NEON</code> paths vectorise the rotate and salt but do the S-box as a scalar gather (no vector S-box without SSSE3/AES-NI or Crypto-Ext), so on non-AES(-NI) hardware the cascade is only partly accelerated. Bit-exact, just not as fast as the AES paths.</p></div>
+  <div class="card sev-warn"><h4>Proxy relay is single-tunnel / single-threaded</h4><p><code>pompom_proxy_serve</code> tunnels one accepted pipe per call on the calling thread over the shared host UDP socket; concurrent tunnels need a thread per pipe. The pipe FIN SHA-256 is still not enforced.</p></div>
+  <div class="card sev-warn"><h4>No forward secrecy</h4><p>Nonces travel in cleartext and keys derive from a static PSK; a later PSK compromise decrypts recorded traffic.</p></div>
+</section>
+
+<div class="foot">CuteHeart Exosystems · pompom · generated from source</div>
+
+</main>
+</div>
+</body>
+</html>

@@ -185,4 +185,16 @@ int pompom_proxy_remove_rule(pompom_host_t *host, const char *name);
 /* Client: open a proxy pipe to a named service on the host */
 pompom_pipe_t *pompom_proxy_connect(pompom_client_t *client, const char *service_name);
 
+/*
+ * Host: serve one accepted proxy pipe. Looks up the pipe's service name among
+ * the registered rules, opens a TCP connection to that rule's target host:port,
+ * and relays bytes bidirectionally between the encrypted pompom pipe and the
+ * TCP socket until either side closes (or `idle_ms` elapses with no traffic;
+ * pass <= 0 to run until a close). The pipe must already be accepted with
+ * pompom_pipe_accept() and carry POMPOM_PIPE_FLAG_PROXY.
+ * Returns 0 on clean completion, -1 on error (no matching rule, connect
+ * failure, transport error).
+ */
+int pompom_proxy_serve(pompom_pipe_t *pipe, int idle_ms);
+
 #endif

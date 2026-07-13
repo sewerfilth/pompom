@@ -1,14 +1,10 @@
-#ifndef NO_POSIX_SOCKETS
 #include "pompom/stream.h"
 #include "pompom/proto.h"
+#include "pompom/compat.h"
 
 #include <stdlib.h>
 #include <string.h>
-#include <unistd.h>
-#include <poll.h>
-#include <sys/socket.h>
-#include <netinet/in.h>
-#include <netdb.h>
+#include <stdio.h>
 #include <time.h>
 
 #ifdef __APPLE__
@@ -133,7 +129,9 @@ static uint32_t next_stream_id(void) {
 }
 
 static uint64_t now_ms(void) {
-#ifdef __APPLE__
+#ifdef _WIN32
+    return GetTickCount64();
+#elif defined(__APPLE__)
     static mach_timebase_info_data_t tb;
     if (tb.denom == 0) mach_timebase_info(&tb);
     return mach_absolute_time() * tb.numer / tb.denom / 1000000;
@@ -447,7 +445,7 @@ int pompom_pipe_read(pompom_pipe_t *p,
         return (int)copy;
     }
 
-    /* No data ready — poll for more */
+    /* No data ready -- poll for more */
     uint8_t raw[POMPOM_MAX_PAYLOAD];
     int n = pipe_recv_raw(p, raw, sizeof(raw), timeout_ms);
     if (n <= 0) {
@@ -533,4 +531,123 @@ pompom_pipe_t *pompom_proxy_connect(pompom_client_t *client, const char *service
     return pompom_pipe_open(client, service_name, 0, POMPOM_PIPE_FLAG_PROXY);
 }
 
-#endif /* NO_POSIX_SOCKETS */
+/* ---- Host-side proxy relay (incoming TCP through pompom) ---- */
+
+static const pompom_proxy_rule_t *find_rule(const char *name) {
+    for (int i = 0; i < proxy_rule_count; i++)
+        if (strcmp(proxy_rules[i].name, name) == 0)
+            return &proxy_rules[i];
+    return NULL;
+}
+
+static int sock_would_block(void) {
+#ifdef _WIN32
+    return pp_errno == WSAEWOULDBLOCK;
+#else
+    return pp_errno == EWOULDBLOCK || pp_errno == EAGAIN;
+#endif
+}
+
+static void sock_set_nonblock(pp_socket_t s) {
+#ifdef _WIN32
+    u_long nb = 1;
+    ioctlsocket(s, FIONBIO, &nb);
+#else
+    int fl = fcntl(s, F_GETFL, 0);
+    if (fl >= 0) fcntl(s, F_SETFL, fl | O_NONBLOCK);
+#endif
+}
+
+/* Blocking TCP connect to host:port. Returns PP_INVALID_SOCKET on failure. */
+static pp_socket_t proxy_tcp_connect(const char *host, uint16_t port) {
+    char portstr[8];
+    snprintf(portstr, sizeof(portstr), "%u", (unsigned)port);
+
+    struct addrinfo hints, *res = NULL, *ai;
+    memset(&hints, 0, sizeof(hints));
+    hints.ai_family   = AF_UNSPEC;
+    hints.ai_socktype = SOCK_STREAM;
+    if (getaddrinfo(host, portstr, &hints, &res) != 0) return PP_INVALID_SOCKET;
+
+    pp_socket_t s = PP_INVALID_SOCKET;
+    for (ai = res; ai; ai = ai->ai_next) {
+        s = socket(ai->ai_family, ai->ai_socktype, ai->ai_protocol);
+        if (s == PP_INVALID_SOCKET) continue;
+        if (connect(s, ai->ai_addr, (socklen_t)ai->ai_addrlen) == 0) break;
+        pp_close_socket(s);
+        s = PP_INVALID_SOCKET;
+    }
+    freeaddrinfo(res);
+    return s;
+}
+
+/* Write all `len` bytes to a non-blocking TCP socket (polls for writability).
+ * Returns 0 on success, -1 on error. */
+static int tcp_send_all(pp_socket_t s, const uint8_t *data, size_t len) {
+    size_t off = 0;
+    while (off < len) {
+        ssize_t w = send(s, (const char *)(data + off), len - off, 0);
+        if (w > 0) { off += (size_t)w; continue; }
+        if (w < 0 && sock_would_block()) {
+            struct pollfd pfd = { .fd = s, .events = POLLOUT };
+            if (pp_poll(&pfd, 1, POMPOM_PIPE_RETRANSMIT_MS) <= 0) return -1;
+            continue;
+        }
+        return -1;   /* hard error or 0-length send */
+    }
+    return 0;
+}
+
+int pompom_proxy_serve(pompom_pipe_t *pipe, int idle_ms) {
+    if (!pipe || !pipe->host) return -1;
+    if (!(pipe->flags & POMPOM_PIPE_FLAG_PROXY)) return -1;
+
+    const pompom_proxy_rule_t *rule = find_rule(pipe->name);
+    if (!rule) return -1;
+
+    pp_socket_t tcp = proxy_tcp_connect(rule->target_host, rule->target_port);
+    if (tcp == PP_INVALID_SOCKET) return -1;
+    sock_set_nonblock(tcp);
+
+    uint8_t buf[POMPOM_PIPE_CHUNK_SIZE];
+    uint64_t last_activity = now_ms();
+    int rc = 0;
+
+    for (;;) {
+        int busy = 0;
+
+        /* pompom pipe  ->  TCP service */
+        int n = pompom_pipe_read(pipe, buf, sizeof(buf), 10);
+        if (n > 0) {
+            if (tcp_send_all(tcp, buf, (size_t)n) < 0) { rc = -1; break; }
+            busy = 1;
+        } else if (n < 0) {
+            break;   /* client sent FIN — stream ended cleanly */
+        }
+
+        /* TCP service  ->  pompom pipe */
+        struct pollfd pfd = { .fd = tcp, .events = POLLIN };
+        if (pp_poll(&pfd, 1, 0) > 0 && (pfd.revents & (POLLIN | POLLHUP))) {
+            ssize_t r = recv(tcp, (char *)buf, sizeof(buf), 0);
+            if (r > 0) {
+                if (pompom_pipe_write(pipe, buf, (size_t)r) < 0) { rc = -1; break; }
+                busy = 1;
+            } else if (r == 0) {
+                break;   /* TCP peer closed */
+            } else if (!sock_would_block()) {
+                rc = -1; break;
+            }
+        }
+
+        if (busy) {
+            last_activity = now_ms();
+        } else if (idle_ms > 0 && (now_ms() - last_activity) >= (uint64_t)idle_ms) {
+            break;   /* idle timeout */
+        }
+    }
+
+    /* Signal end-of-stream to the client and release the socket. */
+    pompom_pipe_finish(pipe);
+    pp_close_socket(tcp);
+    return rc;
+}
