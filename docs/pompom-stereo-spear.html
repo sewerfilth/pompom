@@ -1,0 +1,742 @@
+<title>pompom — an 8-lane rolling block cipher &amp; encrypted transport</title>
+<style>
+  :root {
+    --ink:#0d1215; --ink-2:#0a0e11; --panel:#141c20; --panel-2:#172126;
+    --line:#24333a; --text:#c6d0cb; --text-dim:#7d8d89;
+    --amber:#ffb454; --amber-soft:#b87b2e; --teal:#54d6c6; --teal-dim:#2f6d68;
+    --grid:rgba(84,214,198,0.10); --glow:rgba(255,180,84,0.30);
+    --good:#7fd67a; --bad:#ff6f91; --rose:#ff6f91; --violet:#9d8bff; --steel:#6f9fd8;
+    --mono: ui-monospace, "SF Mono", "JetBrains Mono", "Menlo", monospace;
+    --sans: system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif;
+    --maxw: 960px;
+  }
+  @media (prefers-color-scheme: light) {
+    :root {
+      --ink:#eef2ee; --ink-2:#e4eae6; --panel:#f7faf7; --panel-2:#eef4f1;
+      --line:#cdd8d2; --text:#1c2622; --text-dim:#5c6b65;
+      --amber:#a85f0d; --amber-soft:#c8933f; --teal:#0f8a7e; --teal-dim:#7cc3ba;
+      --grid:rgba(15,138,126,0.13); --glow:rgba(168,95,13,0.20);
+      --good:#1f9e63; --bad:#c23a63; --rose:#c23a63; --violet:#5b47c9; --steel:#2f6bb0;
+    }
+  }
+  :root[data-theme="dark"]{ --ink:#0d1215;--ink-2:#0a0e11;--panel:#141c20;--panel-2:#172126;
+    --line:#24333a;--text:#c6d0cb;--text-dim:#7d8d89;--amber:#ffb454;--amber-soft:#b87b2e;
+    --teal:#54d6c6;--teal-dim:#2f6d68;--grid:rgba(84,214,198,0.10);--glow:rgba(255,180,84,0.30);
+    --good:#7fd67a;--bad:#ff6f91;--rose:#ff6f91;--violet:#9d8bff;--steel:#6f9fd8; }
+  :root[data-theme="light"]{ --ink:#eef2ee;--ink-2:#e4eae6;--panel:#f7faf7;--panel-2:#eef4f1;
+    --line:#cdd8d2;--text:#1c2622;--text-dim:#5c6b65;--amber:#a85f0d;--amber-soft:#c8933f;
+    --teal:#0f8a7e;--teal-dim:#7cc3ba;--grid:rgba(15,138,126,0.13);--glow:rgba(168,95,13,0.20);
+    --good:#1f9e63;--bad:#c23a63;--rose:#c23a63;--violet:#5b47c9;--steel:#2f6bb0; }
+
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--ink); color:var(--text);
+    font-family:var(--sans); line-height:1.62; -webkit-font-smoothing:antialiased; }
+  .wrap { max-width:var(--maxw); margin:0 auto; padding:0 24px; }
+  .bench { background: radial-gradient(120% 80% at 50% -10%, rgba(84,214,198,0.055), transparent 60%), var(--ink); }
+
+  header { padding:70px 0 26px; }
+  .eyebrow { font-family:var(--mono); font-size:12px; letter-spacing:.30em; text-transform:uppercase;
+    color:var(--teal); display:flex; align-items:center; gap:12px; }
+  .eyebrow::before { content:""; width:34px; height:1px; background:var(--teal); opacity:.6; }
+  h1 { font-weight:800; letter-spacing:-0.02em; font-size:clamp(30px,5vw,50px); line-height:1.05;
+    margin:16px 0 0; text-wrap:balance; }
+  h1 em { font-style:normal; color:var(--amber); }
+  .lede { font-size:clamp(16px,2vw,19px); color:var(--text); max-width:66ch; margin:20px 0 0; }
+  .lede b { color:var(--amber); font-weight:600; }
+  .abstract { font-family:var(--mono); font-size:13px; color:var(--text-dim); max-width:74ch;
+    margin:18px 0 0; padding:14px 16px; border:1px solid var(--line); border-radius:10px; background:var(--panel); }
+  .abstract b { color:var(--text); font-weight:600; }
+
+  section { padding:44px 0; border-top:1px solid var(--line); }
+  .kicker { font-family:var(--mono); font-size:12px; letter-spacing:.20em; text-transform:uppercase;
+    color:var(--text-dim); display:flex; align-items:baseline; gap:12px; margin-bottom:6px; }
+  .kicker .n { color:var(--amber); font-weight:700; }
+  h2 { font-size:clamp(22px,3.2vw,30px); font-weight:740; letter-spacing:-0.015em; margin:4px 0 14px; text-wrap:balance; }
+  .prose { max-width:70ch; color:var(--text); }
+  .prose + .prose { margin-top:11px; }
+  .prose b { color:var(--amber); font-weight:600; }
+  .prose .tl { color:var(--teal); font-weight:600; }
+  code { font-family:var(--mono); font-size:.9em; color:var(--teal);
+    background:color-mix(in srgb, var(--teal) 10%, transparent); padding:1px 5px; border-radius:4px; }
+  .eq { font-family:var(--mono); font-size:13.5px; color:var(--text); background:var(--panel-2);
+    border:1px solid var(--line); border-left:3px solid var(--amber); border-radius:8px;
+    padding:12px 14px; margin:16px 0; overflow-x:auto; white-space:nowrap; }
+  .eq .c { color:var(--text-dim); } .eq .k { color:var(--amber); } .eq .v { color:var(--violet); }
+  .eq .t { color:var(--teal); }
+
+  .instrument { margin:22px 0 8px; background:var(--panel); border:1px solid var(--line);
+    border-radius:12px; overflow:hidden; box-shadow:0 1px 0 rgba(255,255,255,0.03) inset, 0 20px 40px -30px #000; }
+  .instrument-bar { display:flex; align-items:center; gap:12px; flex-wrap:wrap; padding:11px 15px;
+    background:var(--panel-2); border-bottom:1px solid var(--line);
+    font-family:var(--mono); font-size:12px; letter-spacing:.05em; color:var(--text-dim); }
+  .instrument-bar .dot { width:8px; height:8px; border-radius:50%; background:var(--amber); box-shadow:0 0 10px var(--glow); }
+  .instrument-bar .title { color:var(--text); letter-spacing:.14em; text-transform:uppercase; }
+  .instrument-bar .spacer { flex:1; }
+  .readout { display:flex; gap:16px; flex-wrap:wrap; }
+  .readout span i { color:var(--amber); font-style:normal; font-weight:700; font-variant-numeric:tabular-nums; }
+  .readout span b { color:var(--teal); font-weight:600; }
+  canvas { display:block; width:100%; height:auto; background:linear-gradient(0deg,var(--ink-2),var(--ink)); }
+
+  .controls { display:flex; gap:16px; flex-wrap:wrap; align-items:center; padding:11px 15px;
+    border-top:1px solid var(--line); background:var(--panel-2); }
+  button { font-family:var(--mono); font-size:11.5px; letter-spacing:.06em; text-transform:uppercase;
+    color:var(--text); background:var(--panel); border:1px solid var(--line); border-radius:7px;
+    padding:7px 12px; cursor:pointer; transition:border-color .15s, color .15s; }
+  button:hover { border-color:var(--amber); color:var(--amber); }
+  button:focus-visible { outline:2px solid var(--teal); outline-offset:2px; }
+  button[aria-pressed="true"] { border-color:var(--teal); color:var(--teal); }
+  button.play { color:var(--ink); background:var(--amber); border-color:var(--amber); font-weight:700; }
+  button.play:hover { filter:brightness(1.08); color:var(--ink); }
+  button.play[aria-pressed="true"] { background:transparent; color:var(--teal); border-color:var(--teal); }
+  .ctl { display:inline-flex; align-items:center; gap:8px; font-family:var(--mono); font-size:12px;
+    color:var(--text-dim); letter-spacing:.04em; }
+  .ctl b { color:var(--amber); font-weight:700; font-variant-numeric:tabular-nums; min-width:2ch; text-align:right; }
+  input[type="range"] { accent-color:var(--amber); width:130px; }
+  input[type="text"] { font-family:var(--mono); font-size:12px; color:var(--text); background:var(--panel);
+    border:1px solid var(--line); border-radius:6px; padding:5px 8px; width:150px; }
+  select { font-family:var(--mono); font-size:11.5px; color:var(--text); background:var(--panel);
+    border:1px solid var(--line); border-radius:6px; padding:5px 7px; }
+  .caption { font-family:var(--mono); font-size:12px; color:var(--text-dim); margin-top:12px; max-width:74ch; line-height:1.55; }
+  .caption b { color:var(--text); font-weight:600; }
+  .caption .src { color:var(--teal); }
+
+  .rules { display:grid; grid-template-columns:repeat(2,1fr); gap:1px; background:var(--line);
+    border:1px solid var(--line); border-radius:12px; overflow:hidden; margin-top:20px; }
+  @media (max-width:640px){ .rules { grid-template-columns:1fr; } }
+  .rule { background:var(--panel); padding:15px 17px; }
+  .rule .n { font-family:var(--mono); font-size:11px; color:var(--teal); font-weight:700; letter-spacing:.08em; }
+  .rule .h { font-weight:700; margin:3px 0 5px; font-size:14px; }
+  .rule p { margin:0; font-size:12.5px; color:var(--text-dim); }
+  .rule code { font-size:.85em; }
+
+  footer { padding:38px 0 60px; color:var(--text-dim); font-family:var(--mono); font-size:12px;
+    border-top:1px solid var(--line); line-height:1.6; }
+  footer b { color:var(--text); } footer a { color:var(--teal); }
+  @media (max-width:560px){ header { padding-top:46px; } }
+</style>
+
+<div class="bench">
+<div class="wrap">
+
+  <header>
+    <div class="eyebrow">pompom · stereo-spear primer · v1</div>
+    <h1>An 8-lane rolling<br>block cipher, <em>in the open</em>.</h1>
+    <p class="lede">pompom keeps its whole cipher in 14 bytes — a <b>front</b> chaining byte, an
+      <b>8-byte lane array</b>, a 32-bit block counter, and a seed. Each block runs a fixed 7-step
+      mutation over the lanes and emits 16 bytes of keystream, XOR'd over the payload. The four
+      instruments below are the actual mechanism — the block step, the cross-lane avalanche, the
+      10-byte wire header with replay window, and the speed-band padlock — driven by pompom's own logic.</p>
+    <p class="abstract"><b>Scope.</b> Every instrument runs pompom's real transform structure with a
+      seeded RNG for keys/timing; nothing here calls <code>Math.random</code> or the clock. The AES
+      forward S-box is embedded verbatim; salts and the emit fold are labelled <b>schematic</b> where the
+      exact table constant is internal. Structure and constants come from
+      <span class="tl">include/pompom/cipher.h</span>, <span class="tl">proto.h</span>,
+      <span class="tl">profile.h</span>, and <span class="tl">docs/pompom-system-manual.html</span>.</p>
+  </header>
+
+  <!-- ============ FIGURE I — THE BLOCK STEP ============ -->
+  <section>
+    <div class="kicker"><span class="n">I</span> mechanism · one block = seven ordered mutations of eight lanes</div>
+    <h2>pompom_block: cascade, inject, cascade, evolve, diffuse.</h2>
+    <p class="prose">The cipher state is <code>{front, lane[8], t, seed}</code>. One call to
+      <code>pompom_block</code> advances it once and emits 16 keystream bytes. The step is fixed and
+      ordered: <b>1)</b> <code>cascade_x</code> — per-lane <code>ROL8(lane,rot)^salt → sbox_x</code>;
+      <b>2)</b> inject the counter <code>lane[i] ^= ROL8(t&gt;&gt;(i&amp;3), y_rot[i])</code>;
+      <b>3)</b> <code>cascade_y</code> — per-lane <code>ROR8</code> with the S-boxes swapped;
+      <b>4)</b> evolve the chaining byte <code>front = Sx[ROL8(front^lane[0],3)^0xB7]</code>;
+      <b>5)</b> cross-lane mix <code>mix = front ^ ⊕lane[i]; lane[i] ^= mix</code>; then <code>t++</code>
+      and emit. The heatmap shows all 8 lane bytes as they pass through the seven rows.</p>
+
+    <div class="instrument">
+      <div class="instrument-bar">
+        <span class="dot"></span><span class="title">pompom_block · lane bytes through the 7-step machine</span>
+        <span class="spacer"></span>
+        <span class="readout">
+          <span>front <i id="pp-blk-front">—</i></span>
+          <span>t <i id="pp-blk-t">—</i></span>
+          <span>Δbits vs input <i id="pp-blk-flip">—</i></span>
+        </span>
+      </div>
+      <canvas id="pp-block" width="920" height="360"></canvas>
+      <div class="controls">
+        <span class="ctl">lane i <input id="pp-blk-lane" type="range" min="0" max="7" value="0"><b id="pp-blk-lanev">0</b></span>
+        <span class="ctl">flip bit <input id="pp-blk-bit" type="range" min="0" max="7" value="0"><b id="pp-blk-bitv">0</b></span>
+        <button id="pp-blk-hl" aria-pressed="true">highlight diffusion path</button>
+        <button id="pp-blk-adv">advance one block →</button>
+        <span class="ctl" style="margin-left:auto">rot = {1,2,3,4,5,6,7,5}</span>
+      </div>
+    </div>
+    <div class="caption"><b>Read down a column</b> to watch one lane byte mutate; read across a row to see
+      the whole 8-lane vector after that step. Flip any input bit and the <span class="src">amber cells</span>
+      mark where the change has reached — it stays local until row 5, where <b>step 5 folds every lane and
+      front into one byte and XORs it back</b>, exploding the change across all lanes at once
+      (<span class="src">cipher.c pompom_block</span>).</div>
+  </section>
+
+  <!-- ============ FIGURE II — AVALANCHE / WARMUP ============ -->
+  <section>
+    <div class="kicker"><span class="n">II</span> diffusion · why the cross-lane fold is not optional</div>
+    <h2>Without step 5, a 1-bit key change moves ~10% of bits. With it, ~50%.</h2>
+    <p class="prose">Eight independent lanes are eight independent little ciphers — a one-bit key change
+      only avalanches to <b>about 10%</b> of output bits, because it never leaves its lane. Step 5, the
+      cross-lane fold <code>mix = front ^ ⊕lane[i]</code>, is what couples them: with it, avalanche reaches
+      <b>~50% within 4 blocks</b>. That is exactly why <code>pompom_init</code> runs <b>4 warmup blocks</b>
+      and discards their keystream before any real byte is enciphered. Left: two keystreams from
+      1-bit-different keys, Hamming distance per block. Right: the steady-state bit-flip histogram.</p>
+    <div class="eq"><span class="c">// pompom_init: 4 warmup blocks, output discarded</span>
+      &nbsp; <span class="k">avalanche(b)</span> = popcount( <span class="t">ks<sub>A</sub>(b)</span> ^
+      <span class="v">ks<sub>B</sub>(b)</span> ) / 128 &nbsp;→&nbsp; <span class="k">0.5</span></div>
+
+    <div class="instrument">
+      <div class="instrument-bar">
+        <span class="dot"></span><span class="title">warmup avalanche · cross-lane fold on vs off</span>
+        <span class="spacer"></span>
+        <span class="readout">
+          <span>block 0 <i id="pp-av-b0">—</i></span>
+          <span>steady <i id="pp-av-ss">—</i></span>
+          <span>fold <i id="pp-av-fold">on</i></span>
+        </span>
+      </div>
+      <canvas id="pp-aval" width="920" height="380"></canvas>
+      <div class="controls">
+        <button id="pp-av-fold-btn" class="play" aria-pressed="true">▶ cross-lane fold: ON</button>
+        <span class="ctl">key bit flipped <input id="pp-av-bit" type="range" min="0" max="63" value="17"><b id="pp-av-bitv">17</b></span>
+        <button id="pp-av-reseed">resample key</button>
+        <span class="ctl" style="margin-left:auto">warmup = 4 blocks · 128 bits/block</span>
+      </div>
+    </div>
+    <div class="caption"><b>The dashed line at 50%</b> is ideal diffusion. With the fold <b>off</b> the trace
+      sticks near <span class="src">~10%</span> forever — no number of blocks fixes it, because the change is
+      trapped in one lane. With it <b>on</b>, the trace climbs past the <b>4-block warmup marker</b> to ~50%
+      and stays there; that marker is the exact prefix <code>pompom_init</code> throws away
+      (<span class="src">system-manual §01</span>).</div>
+  </section>
+
+  <!-- ============ FIGURE III — WIRE FORMAT + REPLAY ============ -->
+  <section>
+    <div class="kicker"><span class="n">III</span> transport · a 10-byte header and a monotonic sequence gate</div>
+    <h2>The wire packet, and the replay window it implies.</h2>
+    <p class="prose">Every packet is a <b>10-byte big-endian header</b> — <code>magic "PP" (0x5050)</code>,
+      <code>type</code>, <code>flag</code>, <code>seq</code> (u32), <code>len</code> (u16) — followed by up
+      to <code>POMPOM_MAX_PAYLOAD = 1460</code> bytes, encrypted for <code>DATA/PING/CLOSE</code>. Sessions
+      carry <b>separate tx/rx cipher states</b> and monotonic sequence counters; <code>pompom_pkt_decode</code>
+      rejects any packet whose <code>seq</code> falls at or below what it has already accepted. The top strip
+      is the header byte-map from <code>proto.h</code>; the bottom simulates the receiver's replay gate.</p>
+
+    <div class="instrument">
+      <div class="instrument-bar">
+        <span class="dot"></span><span class="title">proto.h header · replay gate on rx_seq</span>
+        <span class="spacer"></span>
+        <span class="readout">
+          <span>rx_seq <i id="pp-wire-rxseq">0</i></span>
+          <span>accepted <i id="pp-wire-acc">0</i></span>
+          <span>rejected <i id="pp-wire-rej">0</i></span>
+          <span>overhead <i id="pp-wire-ovh">—</i></span>
+        </span>
+      </div>
+      <canvas id="pp-wire" width="920" height="420"></canvas>
+      <div class="controls">
+        <span class="ctl">payload <input id="pp-wire-len" type="range" min="0" max="1460" step="20" value="512"><b id="pp-wire-lenv">512</b></span>
+        <span class="ctl">type
+          <select id="pp-wire-type">
+            <option value="2">DATA 0x02</option><option value="3">PING 0x03</option>
+            <option value="4">CLOSE 0x04</option><option value="0">HELLO 0x00</option></select></span>
+        <button id="pp-wire-send" class="play" aria-pressed="false">▶ stream packets</button>
+        <button id="pp-wire-step">send 1 pkt</button>
+        <button id="pp-wire-replay">inject replay</button>
+      </div>
+    </div>
+    <div class="caption"><b>Top:</b> field widths are drawn to scale — the 10-byte header on up to 1460 payload
+      bytes, so overhead is <code>10/(10+len)</code>, shown live. <b>Bottom:</b> each dot is an arriving packet
+      at its <code>seq</code>; the <span class="src">teal wall</span> is <code>rx_seq</code>. In-order packets
+      advance it and are accepted; <b>inject replay</b> resends an old <code>seq</code> — it lands left of the
+      wall and is dropped, exactly the monotonic check in <code>pompom_pkt_decode</code>.</div>
+  </section>
+
+  <!-- ============ FIGURE IV — SPEED-BAND PADLOCK ============ -->
+  <section>
+    <div class="kicker"><span class="n">IV</span> authentication · the passphrase is what you type and how you type it</div>
+    <h2>Four log-spaced speed bands fold your rhythm into the key.</h2>
+    <p class="prose">The padlock in <code>profile.h</code> turns keystroke <i>timing</i> into key material.
+      Each inter-key interval is quantized to <b>2 bits</b> — <code>SLOW ≥ 800ms</code>,
+      <code>MEDIUM 200–800</code>, <code>FAST 50–200</code>, <code>BURST &lt; 50</code> — and
+      <code>pompom_dial_profiled</code> XOR-mixes that band into all 8 lanes <i>before</i> the rotation
+      cascade. Same passphrase + same rhythm → same final lane state; same passphrase at a different
+      cadence → an entirely different state. <code>pompom_profile_match</code> then compares band sequences
+      with a <b>±tolerance</b> so you need the same feel, not the same milliseconds.</p>
+
+    <div class="instrument">
+      <div class="instrument-bar">
+        <span class="dot"></span><span class="title">pompom_dial_profiled · band quantize + tolerant match</span>
+        <span class="spacer"></span>
+        <span class="readout">
+          <span>bands <i id="pp-lock-bands">—</i></span>
+          <span>state <i id="pp-lock-state">—</i></span>
+          <span>match <i id="pp-lock-match">—</i></span>
+        </span>
+      </div>
+      <canvas id="pp-lock" width="920" height="400"></canvas>
+      <div class="controls">
+        <span class="ctl">cadence <input id="pp-lock-cad" type="range" min="0" max="100" value="50"><b id="pp-lock-cadv">1.0×</b></span>
+        <span class="ctl">jitter <input id="pp-lock-jit" type="range" min="0" max="100" value="20"><b id="pp-lock-jitv">20%</b></span>
+        <span class="ctl">tolerance
+          <select id="pp-lock-tol"><option value="0">exact (±0)</option><option value="1">±1 band</option><option value="2">±2 bands</option></select></span>
+        <button id="pp-lock-enroll" aria-pressed="false">enroll reference</button>
+        <button id="pp-lock-try">try unlock</button>
+      </div>
+    </div>
+    <div class="caption"><b>Top:</b> the enrolled rhythm (reference bands) against your current attempt; a
+      column turns <span class="src">amber</span> when the attempt band differs from reference. <b>Bottom:</b>
+      the 8 lane bytes after <code>pompom_dial_profiled</code> — enroll once, then slide <b>cadence</b> and the
+      lanes visibly diverge as bands cross a boundary. <code>pompom_profile_match</code> unlocks only when
+      every band is within <b>tolerance</b> (<span class="src">profile.h</span>).</div>
+  </section>
+
+  <!-- ============ CLOSING ============ -->
+  <section>
+    <div class="kicker"><span class="n">·</span> invariants the implementation holds</div>
+    <h2>What every arch and codec path must preserve.</h2>
+    <div class="rules">
+      <div class="rule"><div class="n">§1</div><div class="h">The step order is the cipher</div>
+        <p>cascade_x → inject t → cascade_y → front evolve → cross-lane mix → t++. Reordering breaks decrypt; XOR is self-inverse only against the identical stream.</p></div>
+      <div class="rule"><div class="n">§2</div><div class="h">blockN is bit-exact with block</div>
+        <p><code>pompom_blockN</code> keeps state and cascade constants resident across blocks but must match N× <code>pompom_block</code> byte-for-byte (<code>test/blockn_equiv.c</code>).</p></div>
+      <div class="rule"><div class="n">§3</div><div class="h">Warm up, then encipher</div>
+        <p><code>pompom_init</code> runs 4 warmup blocks and discards them, so the first real byte already sits at ~50% avalanche.</p></div>
+      <div class="rule"><div class="n">§4</div><div class="h">One LANES table, everywhere</div>
+        <p>Rotations {1,2,3,4,5,6,7,5}, salts, S-box ids are fixed once and duplicated identically in <code>cipher.c</code>, <code>accel.c</code>, and the asm vector constants.</p></div>
+      <div class="rule"><div class="n">§5</div><div class="h">Sequence numbers are monotonic</div>
+        <p>Separate tx/rx keystreams; <code>pompom_pkt_decode</code> rejects any <code>seq ≤ rx_seq</code>. Replay never reaches the payload.</p></div>
+      <div class="rule"><div class="n">§6</div><div class="h">Same feel, not same clock</div>
+        <p>Speed bands are wide and log-spaced; <code>pompom_profile_match</code> uses a band tolerance so timing authenticates without demanding exact milliseconds.</p></div>
+    </div>
+  </section>
+
+  <footer>
+    <p><b>Pipeline in one line:</b> <code>pompom_init</code> (4 warmup blocks) → per-block 7-step lane
+      cascade emitting 16 keystream bytes → XOR over payload → framed by a 10-byte
+      <code>proto.h</code> header with monotonic replay protection; the padlock folds keystroke rhythm
+      into the same 8 lanes.</p>
+    <p style="margin-top:12px">Cipher: <b>include/pompom/cipher.h</b> · transport: <b>proto.h / net.h</b> ·
+      padlock: <b>padlock.h / profile.h</b> · accel: <b>accel.h · asm/arm · asm/x86_64</b> ·
+      narrative: <b>docs/pompom-system-manual.html</b>. Toggle theme — instrument in the dark,
+      blueprint in the light.</p>
+  </footer>
+
+</div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+  var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  function css(n){ return getComputedStyle(document.documentElement).getPropertyValue(n).trim(); }
+  function fit(c){
+    var rect=c.getBoundingClientRect(), dpr=Math.min(window.devicePixelRatio||1,2);
+    var w=Math.max(320,Math.round(rect.width)), h=Math.round(w*(c.height/c.width));
+    if(c._cssW===w) return c.getContext("2d");
+    c._cssW=w; c.width=Math.round(w*dpr); c.height=Math.round(h*dpr); c.style.height=h+"px";
+    var ctx=c.getContext("2d"); ctx.setTransform(dpr,0,0,dpr,0,0); c._logW=w; c._logH=h; return ctx;
+  }
+  function rng(seed){ var s=(seed>>>0)||1; return function(){ s=(s*1664525+1013904223)>>>0; return s/4294967296; }; }
+  function gauss(r){ var u=Math.max(1e-9,r()), v=r(); return Math.sqrt(-2*Math.log(u))*Math.cos(6.2831853*v); }
+  function hex2(v){ return ("0"+(v&255).toString(16)).slice(-2); }
+  function popcount(v){ v=v-((v>>1)&0x55555555); v=(v&0x33333333)+((v>>2)&0x33333333);
+    return (((v+(v>>4))&0x0f0f0f0f)*0x01010101)>>24; }
+  function rol8(v,r){ r&=7; return ((v<<r)|(v>>(8-r)))&255; }
+  function ror8(v,r){ r&=7; return ((v>>r)|(v<<(8-r)))&255; }
+
+  function frame(ctx, box, opts){
+    ctx.strokeStyle=css("--line"); ctx.lineWidth=1;
+    ctx.strokeRect(box.x, box.y, box.w, box.h);
+    ctx.strokeStyle=css("--grid");
+    var nx=opts.nx||4, ny=opts.ny||4, i;
+    for(i=1;i<nx;i++){ var gx=box.x+box.w*i/nx; ctx.beginPath(); ctx.moveTo(gx,box.y); ctx.lineTo(gx,box.y+box.h); ctx.stroke(); }
+    for(i=1;i<ny;i++){ var gy=box.y+box.h*i/ny; ctx.beginPath(); ctx.moveTo(box.x,gy); ctx.lineTo(box.x+box.w,gy); ctx.stroke(); }
+    ctx.fillStyle=css("--text-dim"); ctx.font="10.5px "+css("--mono");
+    if(opts.title){ ctx.textAlign="left"; ctx.fillStyle=css("--text"); ctx.font="11px "+css("--mono"); ctx.fillText(opts.title, box.x, box.y-8); }
+    ctx.fillStyle=css("--text-dim"); ctx.font="10.5px "+css("--mono");
+    if(opts.xlabel){ ctx.textAlign="center"; ctx.fillText(opts.xlabel, box.x+box.w/2, box.y+box.h+26); }
+    if(opts.ylabel){ ctx.save(); ctx.translate(box.x-34, box.y+box.h/2); ctx.rotate(-Math.PI/2);
+      ctx.textAlign="center"; ctx.fillText(opts.ylabel, 0, 0); ctx.restore(); }
+  }
+
+  // ---- AES forward S-box (sbox_x, verbatim); inverse (sbox_y) derived ----
+  var SX = [
+    0x63,0x7c,0x77,0x7b,0xf2,0x6b,0x6f,0xc5,0x30,0x01,0x67,0x2b,0xfe,0xd7,0xab,0x76,
+    0xca,0x82,0xc9,0x7d,0xfa,0x59,0x47,0xf0,0xad,0xd4,0xa2,0xaf,0x9c,0xa4,0x72,0xc0,
+    0xb7,0xfd,0x93,0x26,0x36,0x3f,0xf7,0xcc,0x34,0xa5,0xe5,0xf1,0x71,0xd8,0x31,0x15,
+    0x04,0xc7,0x23,0xc3,0x18,0x96,0x05,0x9a,0x07,0x12,0x80,0xe2,0xeb,0x27,0xb2,0x75,
+    0x09,0x83,0x2c,0x1a,0x1b,0x6e,0x5a,0xa0,0x52,0x3b,0xd6,0xb3,0x29,0xe3,0x2f,0x84,
+    0x53,0xd1,0x00,0xed,0x20,0xfc,0xb1,0x5b,0x6a,0xcb,0xbe,0x39,0x4a,0x4c,0x58,0xcf,
+    0xd0,0xef,0xaa,0xfb,0x43,0x4d,0x33,0x85,0x45,0xf9,0x02,0x7f,0x50,0x3c,0x9f,0xa8,
+    0x51,0xa3,0x40,0x8f,0x92,0x9d,0x38,0xf5,0xbc,0xb6,0xda,0x21,0x10,0xff,0xf3,0xd2,
+    0xcd,0x0c,0x13,0xec,0x5f,0x97,0x44,0x17,0xc4,0xa7,0x7e,0x3d,0x64,0x5d,0x19,0x73,
+    0x60,0x81,0x4f,0xdc,0x22,0x2a,0x90,0x88,0x46,0xee,0xb8,0x14,0xde,0x5e,0x0b,0xdb,
+    0xe0,0x32,0x3a,0x0a,0x49,0x06,0x24,0x5c,0xc2,0xd3,0xac,0x62,0x91,0x95,0xe4,0x79,
+    0xe7,0xc8,0x37,0x6d,0x8d,0xd5,0x4e,0xa9,0x6c,0x56,0xf4,0xea,0x65,0x7a,0xae,0x08,
+    0xba,0x78,0x25,0x2e,0x1c,0xa6,0xb4,0xc6,0xe8,0xdd,0x74,0x1f,0x4b,0xbd,0x8b,0x8a,
+    0x70,0x3e,0xb5,0x66,0x48,0x03,0xf6,0x0e,0x61,0x35,0x57,0xb9,0x86,0xc1,0x1d,0x9e,
+    0xe1,0xf8,0x98,0x11,0x69,0xd9,0x8e,0x94,0x9b,0x1e,0x87,0xe9,0xce,0x55,0x28,0xdf,
+    0x8c,0xa1,0x89,0x0d,0xbf,0xe6,0x42,0x68,0x41,0x99,0x2d,0x0f,0xb0,0x54,0xbb,0x16];
+  var SY = new Array(256); (function(){ for(var i=0;i<256;i++) SY[SX[i]]=i; })();
+  // per-lane rotation widths (real LANES table) and schematic salts
+  var ROT = [1,2,3,4,5,6,7,5];
+  var SALT = [0x3a,0x71,0x9c,0x2f,0xb5,0x08,0xd6,0x4e]; // schematic
+  var YROT = [3,5,1,7,2,6,4,5];
+
+  // ---- faithful pompom_block over an 8-lane state {lane, front, t} ----
+  // returns array of 8 snapshots [after each conceptual step 1..7 collapsed to 7 rows]
+  function stepTrace(st, foldOn){
+    var L=st.lane.slice(), front=st.front, t=st.t, rows=[];
+    rows.push(L.slice()); // row0: input
+    // step1 cascade_x: ROL8 + salt -> sbox_x (even lanes fwd, odd inv per parity; here fwd)
+    for(var i=0;i<8;i++){ var box=(i&1)?SY:SX; L[i]=box[ rol8(L[i],ROT[i]) ^ SALT[i] ]; }
+    rows.push(L.slice());
+    // step2 inject counter
+    for(var i2=0;i2<8;i2++){ L[i2]^= rol8((t>>>(i2&3))&255, YROT[i2]); }
+    rows.push(L.slice());
+    // step3 cascade_y: ROR8 + salt -> swapped sbox
+    for(var i3=0;i3<8;i3++){ var box3=(i3&1)?SX:SY; L[i3]=box3[ ror8(L[i3],ROT[i3]) ^ SALT[i3] ]; }
+    rows.push(L.slice());
+    // step4 front evolve
+    front = SX[ rol8(front ^ L[0], 3) ^ 0xB7 ];
+    rows.push(L.slice());
+    // step5 cross-lane mix
+    if(foldOn){ var mix=front; for(var m=0;m<8;m++) mix^=L[m]; for(var m2=0;m2<8;m2++) L[m2]^=mix; }
+    rows.push(L.slice());
+    // step6/7 t++ emit
+    t=(t+1)>>>0;
+    rows.push(L.slice());
+    return {rows:rows, out:{lane:L, front:front, t:t}};
+  }
+
+  /* ==================== FIGURE I — the block step ==================== */
+  (function(){
+    var c=document.getElementById("pp-block"); if(!c) return;
+    var laneSel=document.getElementById("pp-blk-lane"), laneV=document.getElementById("pp-blk-lanev");
+    var bitSel=document.getElementById("pp-blk-bit"), bitV=document.getElementById("pp-blk-bitv");
+    var hlBtn=document.getElementById("pp-blk-hl"), advBtn=document.getElementById("pp-blk-adv");
+    var frontEl=document.getElementById("pp-blk-front"), tEl=document.getElementById("pp-blk-t"), flipEl=document.getElementById("pp-blk-flip");
+    var st={lane:[0x9e,0x2c,0x41,0xd7,0x63,0xba,0x18,0xf5], front:0x5a, t:0}, hl=true;
+    var STEPS=["input","1 cascade_x","2 inject t","3 cascade_y","4 front evolve","5 cross-lane mix","emit / t++"];
+
+    function render(){
+      var ctx=fit(c), CW=c._logW, CH=c._logH; ctx.clearRect(0,0,CW,CH);
+      var li=+laneSel.value, bi=+bitSel.value; laneV.textContent=li; bitV.textContent=bi;
+      var stA=st, stB={lane:st.lane.slice(), front:st.front, t:st.t};
+      stB.lane[li]^=(1<<bi);
+      var tA=stepTrace(stA,true), tB=stepTrace(stB,true);
+
+      var padL=118, padR=24, top=26, bot=40;
+      var gw=(CW-padL-padR)/8, gh=(CH-top-bot)/7;
+      // column headers (lanes)
+      ctx.font="10.5px "+css("--mono"); ctx.textAlign="center"; ctx.fillStyle=css("--text-dim");
+      for(var j=0;j<8;j++) ctx.fillText("lane "+j, padL+gw*(j+0.5), top-8);
+      for(var r=0;r<7;r++){
+        // row label
+        ctx.textAlign="right"; ctx.fillStyle=(r===5)?css("--amber"):css("--text");
+        ctx.font=(r===5?"bold ":"")+"10.5px "+css("--mono");
+        ctx.fillText(STEPS[r], padL-10, top+gh*(r+0.5)+3);
+        for(var j2=0;j2<8;j2++){
+          var v=tA.rows[r][j2], diff=(tA.rows[r][j2]!==tB.rows[r][j2]);
+          var x=padL+gw*j2, y=top+gh*r;
+          // cell fill: brightness by byte value; amber if diffusion has reached it
+          var lit=(hl&&diff);
+          ctx.fillStyle= lit ? css("--amber") : "rgba(111,159,216,"+(0.10+0.5*v/255).toFixed(3)+")";
+          ctx.globalAlpha= lit?0.32:1; ctx.fillRect(x+1,y+1,gw-2,gh-2); ctx.globalAlpha=1;
+          ctx.strokeStyle=css("--line"); ctx.lineWidth=1; ctx.strokeRect(x+1,y+1,gw-2,gh-2);
+          ctx.fillStyle= lit?css("--amber"):css("--text"); ctx.textAlign="center"; ctx.font="11px "+css("--mono");
+          ctx.fillText(hex2(v), x+gw/2, y+gh/2+4);
+        }
+      }
+      // count reached lanes at each row (for the callout on step5)
+      var frontAmt=tA.out.front, flip=0;
+      for(var j3=0;j3<8;j3++) flip+=popcount(tA.out.lane[j3]^tB.out.lane[j3]);
+      frontEl.textContent="0x"+hex2(frontAmt);
+      tEl.textContent=st.t;
+      flipEl.textContent=flip+"/64 bits";
+      flipEl.style.color=flip>=20?css("--good"):css("--amber");
+    }
+    laneSel.addEventListener("input",render); bitSel.addEventListener("input",render);
+    hlBtn.addEventListener("click",function(){ hl=!hl; hlBtn.setAttribute("aria-pressed",String(hl)); render(); });
+    advBtn.addEventListener("click",function(){ st=stepTrace(st,true).out; render(); });
+    window.addEventListener("resize",render); render();
+  })();
+
+  /* ==================== FIGURE II — avalanche / warmup ==================== */
+  (function(){
+    var c=document.getElementById("pp-aval"); if(!c) return;
+    var foldBtn=document.getElementById("pp-av-fold-btn");
+    var bitSel=document.getElementById("pp-av-bit"), bitV=document.getElementById("pp-av-bitv");
+    var reseed=document.getElementById("pp-av-reseed");
+    var b0El=document.getElementById("pp-av-b0"), ssEl=document.getElementById("pp-av-ss"), foldEl=document.getElementById("pp-av-fold");
+    var fold=true, keySeed=0xC0DE, NB=28;
+
+    function keyFrom(seed){ var r=rng(seed), k=[]; for(var i=0;i<8;i++) k.push(Math.floor(r()*256)); return k; }
+    // emit 16 keystream bytes/block by running two stepTrace passes (8 lanes -> 8 bytes, twice)
+    function runStream(key, flipBit, foldOn, blocks){
+      var st={lane:key.slice(), front:0x2a, t:0};
+      var out=[]; for(var b=0;b<blocks;b++){
+        var tr1=stepTrace(st,foldOn); var ks=tr1.out.lane.slice(); st=tr1.out;
+        var tr2=stepTrace(st,foldOn); ks=ks.concat(tr2.out.lane); st=tr2.out;
+        out.push(ks); }
+      return out;
+    }
+    function avalanche(foldOn){
+      var kA=keyFrom(keySeed), kB=kA.slice(); var bit=+bitSel.value;
+      kB[bit>>3]^=(1<<(bit&7));
+      var sA=runStream(kA,0,foldOn,NB), sB=runStream(kB,0,foldOn,NB);
+      var av=[]; for(var b=0;b<NB;b++){ var d=0; for(var i=0;i<16;i++) d+=popcount(sA[b][i]^sB[b][i]); av.push(d/128); }
+      return av;
+    }
+
+    function render(){
+      var ctx=fit(c), CW=c._logW, CH=c._logH; ctx.clearRect(0,0,CW,CH);
+      bitV.textContent=bitSel.value;
+      var gap=54, pad=54, top=26, bot=48; var pw=(CW-pad-gap-24)/2, ph=CH-top-bot;
+      var A={x:pad,y:top,w:pw,h:ph}, B={x:pad+pw+gap,y:top,w:pw,h:ph};
+      var avOn=avalanche(true), avOff=avalanche(false), avCur=fold?avOn:avOff;
+
+      // ---- Panel A: Hamming distance per block ----
+      frame(ctx,A,{nx:4,ny:4,title:"avalanche vs block (1-bit key diff)",xlabel:"block index",ylabel:"fraction of bits flipped"});
+      function AX(b){ return A.x+A.w*b/(NB-1); } function AY(f){ return A.y+A.h*(1-f); }
+      // 50% ideal + 10% floor lines
+      ctx.strokeStyle=css("--teal-dim"); ctx.setLineDash([5,4]); ctx.lineWidth=1.4;
+      ctx.beginPath(); ctx.moveTo(A.x,AY(0.5)); ctx.lineTo(A.x+A.w,AY(0.5)); ctx.stroke(); ctx.setLineDash([]);
+      ctx.fillStyle=css("--teal"); ctx.font="10px "+css("--mono"); ctx.textAlign="left"; ctx.fillText("0.50 ideal", A.x+6, AY(0.5)-4);
+      // warmup marker at block 4
+      ctx.strokeStyle=css("--amber-soft"); ctx.setLineDash([3,3]); ctx.beginPath();
+      ctx.moveTo(AX(4),A.y); ctx.lineTo(AX(4),A.y+A.h); ctx.stroke(); ctx.setLineDash([]);
+      ctx.fillStyle=css("--amber"); ctx.fillText("warmup=4", AX(4)+4, A.y+12);
+      // ghost of the inactive trace
+      function trace(av,color,w,glow){ ctx.strokeStyle=color; ctx.lineWidth=w; if(glow){ctx.shadowColor=color;ctx.shadowBlur=6;}
+        ctx.beginPath(); for(var b=0;b<NB;b++){ var x=AX(b),y=AY(av[b]); if(b===0)ctx.moveTo(x,y); else ctx.lineTo(x,y);} ctx.stroke(); ctx.shadowBlur=0; }
+      trace(fold?avOff:avOn, css("--text-dim"),1,false);
+      trace(avCur, fold?css("--teal"):css("--rose"),2.2,true);
+      for(var b2=0;b2<NB;b2++){ ctx.fillStyle=fold?css("--teal"):css("--rose"); ctx.beginPath(); ctx.arc(AX(b2),AY(avCur[b2]),2.3,0,6.2832); ctx.fill(); }
+      ctx.fillStyle=css("--text-dim"); ctx.font="10px "+css("--mono"); ctx.textAlign="right";
+      [0,0.25,0.5,0.75,1].forEach(function(f){ ctx.fillText(f.toFixed(2), A.x-5, AY(f)+3); });
+
+      // ---- Panel B: steady-state per-bit-position flip histogram ----
+      frame(ctx,B,{nx:8,ny:4,title:"steady-state flip count per byte lane (blocks 8–27)",xlabel:"keystream byte",ylabel:"flip rate"});
+      var kA=keyFrom(keySeed), kB=kA.slice(); var bit=+bitSel.value; kB[bit>>3]^=(1<<(bit&7));
+      var sA=runStream(kA,0,fold,NB), sB=runStream(kB,0,fold,NB);
+      var perByte=new Array(16).fill(0), cnt=0;
+      for(var b3=8;b3<NB;b3++){ cnt++; for(var i=0;i<16;i++) perByte[i]+=popcount(sA[b3][i]^sB[b3][i])/8; }
+      for(var i2=0;i2<16;i2++) perByte[i2]/=cnt;
+      var bw=B.w/16;
+      for(var i3=0;i3<16;i3++){ var hh=B.h*perByte[i3]; ctx.fillStyle=fold?css("--teal"):css("--rose"); ctx.globalAlpha=0.7;
+        ctx.fillRect(B.x+bw*i3+1, B.y+B.h-hh, bw-2, hh); }
+      ctx.globalAlpha=1; ctx.strokeStyle=css("--teal-dim"); ctx.setLineDash([5,4]);
+      ctx.beginPath(); ctx.moveTo(B.x,B.y+B.h*0.5); ctx.lineTo(B.x+B.w,B.y+B.h*0.5); ctx.stroke(); ctx.setLineDash([]);
+
+      var b0=avCur[0], ss=0; for(var s=8;s<NB;s++) ss+=avCur[s]; ss/=(NB-8);
+      b0El.textContent=(b0*100).toFixed(0)+"%";
+      ssEl.textContent=(ss*100).toFixed(0)+"%"; ssEl.style.color=ss>0.4?css("--good"):css("--rose");
+      foldEl.textContent=fold?"on":"off"; foldEl.style.color=fold?css("--good"):css("--rose");
+    }
+    foldBtn.addEventListener("click",function(){ fold=!fold; foldBtn.setAttribute("aria-pressed",String(fold));
+      foldBtn.textContent=fold?"▶ cross-lane fold: ON":"✕ cross-lane fold: OFF"; render(); });
+    bitSel.addEventListener("input",render);
+    reseed.addEventListener("click",function(){ keySeed=(keySeed*1103515245+12345)>>>0; render(); });
+    window.addEventListener("resize",render); render();
+  })();
+
+  /* ==================== FIGURE III — wire format + replay ==================== */
+  (function(){
+    var c=document.getElementById("pp-wire"); if(!c) return;
+    var lenSel=document.getElementById("pp-wire-len"), lenV=document.getElementById("pp-wire-lenv");
+    var typeSel=document.getElementById("pp-wire-type");
+    var sendBtn=document.getElementById("pp-wire-send"), stepBtn=document.getElementById("pp-wire-step"), replayBtn=document.getElementById("pp-wire-replay");
+    var rxEl=document.getElementById("pp-wire-rxseq"), accEl=document.getElementById("pp-wire-acc"), rejEl=document.getElementById("pp-wire-rej"), ovhEl=document.getElementById("pp-wire-ovh");
+    function roundRect(ctx,x,y,w,h,r){ ctx.beginPath(); ctx.moveTo(x+r,y); ctx.arcTo(x+w,y,x+w,y+h,r);
+      ctx.arcTo(x+w,y+h,x,y+h,r); ctx.arcTo(x,y+h,x,y,r); ctx.arcTo(x,y,x+w,y,r); ctx.closePath(); }
+    var rxSeq=0, txSeq=0, acc=0, rej=0, arrivals=[], MAXA=90, playing=false, raf=0, gate=0;
+
+    function sendPkt(replay){
+      var seq;
+      if(replay && txSeq>3){ seq = txSeq-3; }
+      else { seq = txSeq; txSeq++; }
+      var accepted = seq > rxSeq || (rxSeq===0 && acc===0 && seq===0);
+      // monotonic: accept only if seq >= rxSeq (rx_seq is "next expected"); model as seq>=rxSeq
+      accepted = (seq >= rxSeq);
+      if(accepted){ rxSeq = seq+1; acc++; } else rej++;
+      arrivals.push({seq:seq, ok:accepted, replay:!!replay}); if(arrivals.length>MAXA) arrivals.shift();
+    }
+
+    function render(){
+      var ctx=fit(c), CW=c._logW, CH=c._logH; ctx.clearRect(0,0,CW,CH);
+      var len=+lenSel.value; lenV.textContent=len;
+      var lx=48, lw=CW-48-24;
+
+      // ---- header byte-map ruler ----
+      var ly=34, lh=40;
+      ctx.fillStyle=css("--text"); ctx.font="11px "+css("--mono"); ctx.textAlign="left";
+      ctx.fillText("packet  (proto.h · 10-byte header, big-endian · payload ≤ 1460 B)", lx, ly-10);
+      var hdrFrac=0.30, total=10+len, payFrac=0.70;
+      var fields=[
+        {b:2,l:'magic',s:'"PP" 0x5050',col:"--steel"},
+        {b:1,l:'type',s:'0x02 DATA',col:"--teal"},
+        {b:1,l:'flag',s:'',col:"--teal-dim"},
+        {b:4,l:'seq',s:'u32',col:"--amber"},
+        {b:2,l:'len',s:'u16',col:"--violet"}
+      ];
+      var hdrW=lw*hdrFrac, xx=lx;
+      for(var f=0;f<fields.length;f++){ var fw=hdrW*fields[f].b/10;
+        ctx.fillStyle=css(fields[f].col); ctx.globalAlpha=0.22; roundRect(ctx,xx+1,ly,fw-2,lh,4); ctx.fill();
+        ctx.globalAlpha=1; ctx.strokeStyle=css(fields[f].col); roundRect(ctx,xx+1,ly,fw-2,lh,4); ctx.stroke();
+        ctx.fillStyle=css("--text"); ctx.font="10px "+css("--mono"); ctx.textAlign="center";
+        if(fw>22) ctx.fillText(fields[f].l, xx+fw/2, ly+16);
+        ctx.fillStyle=css("--text-dim"); ctx.font="8.5px "+css("--mono");
+        if(fw>40 && fields[f].s) ctx.fillText(fields[f].s, xx+fw/2, ly+29);
+        xx+=fw; }
+      // payload block
+      var payW=lw*payFrac;
+      ctx.fillStyle=css("--amber"); ctx.globalAlpha=0.10; roundRect(ctx,xx+1,ly,payW-2,lh,4); ctx.fill(); ctx.globalAlpha=1;
+      ctx.strokeStyle=css("--amber"); ctx.setLineDash([4,3]); roundRect(ctx,xx+1,ly,payW-2,lh,4); ctx.stroke(); ctx.setLineDash([]);
+      ctx.fillStyle=css("--text"); ctx.font="10.5px "+css("--mono"); ctx.textAlign="center";
+      ctx.fillText("encrypted payload · "+len+" B", xx+payW/2, ly+20);
+      ctx.fillStyle=css("--text-dim"); ctx.font="9px "+css("--mono");
+      ctx.fillText("pompom_crypt · 16 B/block keystream", xx+payW/2, ly+33);
+      // byte offset ticks
+      ctx.fillStyle=css("--text-dim"); ctx.font="9px "+css("--mono"); ctx.textAlign="center";
+      ["0","2","3","4","8","10"].forEach(function(t,ti){ var frac=[0,0.2,0.3,0.4,0.8,1][ti]*hdrFrac;
+        ctx.fillText(t, lx+lw*frac, ly+lh+13); });
+
+      // ---- replay gate scatter ----
+      var G={x:lx, y:ly+lh+56, w:lw, h:CH-(ly+lh+56)-46};
+      frame(ctx,G,{nx:8,ny:4,title:"receiver replay gate · seq vs rx_seq (monotonic)",xlabel:"arrival order",ylabel:"packet seq"});
+      var maxSeq=Math.max(txSeq,10);
+      function GX(i){ return G.x+G.w*i/Math.max(1,MAXA-1); }
+      function GY(s){ return G.y+G.h*(1-s/maxSeq); }
+      // rx_seq wall
+      var wy=GY(rxSeq); ctx.strokeStyle=css("--teal"); ctx.lineWidth=1.6; ctx.setLineDash([4,3]);
+      ctx.beginPath(); ctx.moveTo(G.x,wy); ctx.lineTo(G.x+G.w,wy); ctx.stroke(); ctx.setLineDash([]);
+      ctx.fillStyle=css("--teal"); ctx.font="10px "+css("--mono"); ctx.textAlign="right";
+      ctx.fillText("rx_seq="+rxSeq, G.x+G.w-4, wy-4);
+      // shade rejected region (below/at wall)
+      ctx.fillStyle=css("--grid"); ctx.fillRect(G.x,wy,G.w,G.y+G.h-wy);
+      for(var i=0;i<arrivals.length;i++){ var a=arrivals[i]; var x=GX(i), y=GY(a.seq);
+        ctx.fillStyle= a.ok?css("--good"):css("--rose");
+        if(a.replay){ ctx.shadowColor=css("--rose"); ctx.shadowBlur=8; }
+        ctx.beginPath(); ctx.arc(x,y,a.replay?3.6:2.6,0,6.2832); ctx.fill(); ctx.shadowBlur=0;
+        if(a.replay && !a.ok){ ctx.strokeStyle=css("--rose"); ctx.beginPath(); ctx.moveTo(x-4,y-4); ctx.lineTo(x+4,y+4); ctx.moveTo(x+4,y-4); ctx.lineTo(x-4,y+4); ctx.stroke(); }
+      }
+      ctx.fillStyle=css("--rose"); ctx.font="10px "+css("--mono"); ctx.textAlign="left";
+      ctx.fillText("✕ replay dropped (seq ≤ rx_seq)", G.x+6, G.y+G.h-8);
+
+      rxEl.textContent=rxSeq; accEl.textContent=acc; rejEl.textContent=rej;
+      ovhEl.textContent=(100*10/(10+len)).toFixed(1)+"%";
+    }
+    function loop(){ if(!playing) return; if((gate++%6)===0){ sendPkt(false); } render(); raf=requestAnimationFrame(loop); }
+    function setPlay(on){ playing=on; sendBtn.setAttribute("aria-pressed",String(on));
+      sendBtn.textContent=on?"❚❚ pause":"▶ stream packets";
+      if(on){ if(reduce){ for(var i=0;i<40;i++) sendPkt(false); playing=false; sendBtn.setAttribute("aria-pressed","false"); sendBtn.textContent="▶ stream packets"; render(); return; } loop(); } else cancelAnimationFrame(raf); }
+    lenSel.addEventListener("input",render);
+    typeSel.addEventListener("change",render);
+    sendBtn.addEventListener("click",function(){ setPlay(!playing); });
+    stepBtn.addEventListener("click",function(){ if(playing) setPlay(false); sendPkt(false); render(); });
+    replayBtn.addEventListener("click",function(){ if(playing) setPlay(false); sendPkt(true); render(); });
+    window.addEventListener("resize",render);
+    for(var i=0;i<6;i++) sendPkt(false); render();
+  })();
+
+  /* ==================== FIGURE IV — speed-band padlock ==================== */
+  (function(){
+    var c=document.getElementById("pp-lock"); if(!c) return;
+    var cad=document.getElementById("pp-lock-cad"), cadV=document.getElementById("pp-lock-cadv");
+    var jit=document.getElementById("pp-lock-jit"), jitV=document.getElementById("pp-lock-jitv");
+    var tolSel=document.getElementById("pp-lock-tol");
+    var enrollBtn=document.getElementById("pp-lock-enroll"), tryBtn=document.getElementById("pp-lock-try");
+    var bandsEl=document.getElementById("pp-lock-bands"), stateEl=document.getElementById("pp-lock-state"), matchEl=document.getElementById("pp-lock-match");
+    var PASS="pompom!!", N=PASS.length;
+    var BANDNAME=["SLOW","MED","FAST","BURST"], BANDCOL=["--steel","--teal","--amber","--rose"];
+    // canonical per-key inter-arrival ms for the passphrase (schematic rhythm)
+    var baseMs=[0,340,120,90,700,150,80,260];
+
+    function quantize(us){ // profile.h boundaries in ms
+      var ms=us/1000; if(ms>=800) return 0; if(ms>=200) return 1; if(ms>=50) return 2; return 3; }
+    function bandsFor(cadMul, jitPct, seed){
+      var r=rng(seed), out=[]; for(var i=0;i<N;i++){ var ms=baseMs[i]*cadMul;
+        ms *= (1 + (r()*2-1)*jitPct); if(i===0){ out.push(1); continue; }
+        out.push(quantize(ms*1000)); } return out;
+    }
+    // pompom_dial_profiled: XOR band into all lanes before rotation cascade
+    function dial(bands){
+      var lane=[0,0,0,0,0,0,0,0], seed=0x7c;
+      for(var i=0;i<N;i++){ var ch=PASS.charCodeAt(i), b=bands[i];
+        for(var L=0;L<8;L++) lane[L]^= (ch ^ (b*0x55) ^ SALT[L]);   // band mixed before cascade
+        for(var L2=0;L2<8;L2++) lane[L2]=SX[ rol8(lane[L2],ROT[L2]) ^ SALT[L2] ]; // rotation cascade
+      }
+      return lane;
+    }
+    function matchBands(ref,att,tol){ for(var i=0;i<N;i++){ if(Math.abs(ref[i]-att[i])>tol) return false; } return true; }
+
+    var refBands=bandsFor(1.0,0.0,0xEE), refLane=dial(refBands), enrolled=true;
+
+    function render(){
+      var ctx=fit(c), CW=c._logW, CH=c._logH; ctx.clearRect(0,0,CW,CH);
+      var cadMul=0.4+(+cad.value/100)*1.6; cadV.textContent=cadMul.toFixed(1)+"×";
+      var jitPct=(+jit.value/100)*0.6; jitV.textContent=(+jit.value)+"%";
+      var tol=+tolSel.value;
+      var attBands=bandsFor(cadMul,jitPct,0x33), attLane=dial(attBands);
+      var ok=enrolled && matchBands(refBands,attBands,tol);
+
+      var lx=54, lw=CW-54-24;
+      // ---- top: band lanes reference vs attempt ----
+      var ty=36, rowH=30, cellW=lw/N;
+      ctx.fillStyle=css("--text"); ctx.font="11px "+css("--mono"); ctx.textAlign="left";
+      ctx.fillText('passphrase "'+PASS+'" · speed band per keystroke  (SLOW·MED·FAST·BURST)', lx, ty-10);
+      function bandRow(y,bands,label,ref){
+        ctx.fillStyle=css("--text-dim"); ctx.font="10px "+css("--mono"); ctx.textAlign="right";
+        ctx.fillText(label, lx-8, y+rowH/2+3);
+        for(var i=0;i<N;i++){ var b=bands[i], x=lx+cellW*i;
+          var diff=(ref && refBands[i]!==b), within=(ref && Math.abs(refBands[i]-b)<=tol);
+          ctx.fillStyle=css(BANDCOL[b]); ctx.globalAlpha=diff?(within?0.5:0.85):0.5;
+          roundRect2(ctx,x+2,y,cellW-4,rowH,4); ctx.fill(); ctx.globalAlpha=1;
+          if(diff){ ctx.strokeStyle=within?css("--amber"):css("--rose"); ctx.lineWidth=2; roundRect2(ctx,x+2,y,cellW-4,rowH,4); ctx.stroke(); }
+          ctx.fillStyle=css("--ink"); ctx.font="9.5px "+css("--mono"); ctx.textAlign="center";
+          ctx.fillText(BANDNAME[b], x+cellW/2, y+rowH/2+3.5);
+        }
+      }
+      function roundRect2(ctx,x,y,w,h,r){ ctx.beginPath(); ctx.moveTo(x+r,y); ctx.arcTo(x+w,y,x+w,y+h,r);
+        ctx.arcTo(x+w,y+h,x,y+h,r); ctx.arcTo(x,y+h,x,y,r); ctx.arcTo(x,y,x+w,y,r); ctx.closePath(); }
+      bandRow(ty, refBands, "enrolled", false);
+      bandRow(ty+rowH+8, attBands, "attempt", true);
+      // key chars
+      ctx.fillStyle=css("--text-dim"); ctx.font="10px "+css("--mono"); ctx.textAlign="center";
+      for(var i=0;i<N;i++) ctx.fillText(PASS[i], lx+cellW*(i+0.5), ty+2*rowH+30);
+
+      // ---- bottom: dialed lane state, ref vs attempt ----
+      var by=ty+2*rowH+52, bh=CH-by-40;
+      frame(ctx,{x:lx,y:by,w:lw,h:bh},{nx:8,ny:4,title:"lane[8] after pompom_dial_profiled  (band XOR → rotation cascade)",xlabel:"lane index",ylabel:"byte value"});
+      var bw=lw/8;
+      for(var L=0;L<8;L++){
+        var hr=bh*refLane[L]/255, ha=bh*attLane[L]/255;
+        // reference outline
+        ctx.strokeStyle=css("--teal-dim"); ctx.lineWidth=1.5; ctx.strokeRect(lx+bw*L+bw*0.18, by+bh-hr, bw*0.28, hr);
+        // attempt fill
+        ctx.fillStyle= (refLane[L]===attLane[L])?css("--good"):css("--amber"); ctx.globalAlpha=0.8;
+        ctx.fillRect(lx+bw*L+bw*0.52, by+bh-ha, bw*0.28, ha); ctx.globalAlpha=1;
+        ctx.fillStyle=css("--text-dim"); ctx.font="9px "+css("--mono"); ctx.textAlign="center";
+        ctx.fillText("0x"+hex2(attLane[L]), lx+bw*(L+0.5), by+bh-Math.max(hr,ha)-5);
+      }
+      ctx.fillStyle=css("--teal"); ctx.font="10px "+css("--mono"); ctx.textAlign="left";
+      ctx.fillText("▭ enrolled", lx+6, by+13); ctx.fillStyle=css("--amber"); ctx.fillText("■ attempt", lx+90, by+13);
+
+      var bstr=""; for(var i2=0;i2<N;i2++) bstr+=attBands[i2];
+      bandsEl.textContent=bstr;
+      var sstr=""; for(var s=0;s<4;s++) sstr+=hex2(attLane[s]); stateEl.textContent="0x"+sstr+"…";
+      matchEl.textContent=ok?"UNLOCK ✓":"DENY ✕"; matchEl.style.color=ok?css("--good"):css("--rose");
+    }
+    cad.addEventListener("input",render); jit.addEventListener("input",render); tolSel.addEventListener("change",render);
+    enrollBtn.addEventListener("click",function(){ var cadMul=0.4+(+cad.value/100)*1.6;
+      refBands=bandsFor(cadMul,0,0xEE); refLane=dial(refBands); enrolled=true;
+      enrollBtn.setAttribute("aria-pressed","true"); render(); });
+    tryBtn.addEventListener("click",render);
+    window.addEventListener("resize",render); render();
+  })();
+
+})();
+</script>
