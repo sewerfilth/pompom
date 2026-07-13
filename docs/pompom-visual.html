@@ -119,13 +119,13 @@
 <div class="wrap">
 
   <header>
-    <div class="eyebrow">pompom · stereo-spear primer · v1</div>
+    <div class="eyebrow">pompom · library visual · v1</div>
     <h1>An 8-lane rolling<br>block cipher, <em>in the open</em>.</h1>
     <p class="lede">pompom keeps its whole cipher in 14 bytes — a <b>front</b> chaining byte, an
       <b>8-byte lane array</b>, a 32-bit block counter, and a seed. Each block runs a fixed 7-step
       mutation over the lanes and emits 16 bytes of keystream, XOR'd over the payload. The four
-      instruments below are the actual mechanism — the block step, the cross-lane avalanche, the
-      10-byte wire header with replay window, and the speed-band padlock — driven by pompom's own logic.</p>
+      instruments below cover the block step, the cross-lane avalanche, the
+      10-byte wire header with replay window, and the speed-band padlock, each driven by pompom's own logic.</p>
     <p class="abstract"><b>Scope.</b> Every instrument runs pompom's real transform structure with a
       seeded RNG for keys/timing; nothing here calls <code>Math.random</code> or the clock. The AES
       forward S-box is embedded verbatim; salts and the emit fold are labelled <b>schematic</b> where the
@@ -169,13 +169,13 @@
     <div class="caption"><b>Read down a column</b> to watch one lane byte mutate; read across a row to see
       the whole 8-lane vector after that step. Flip any input bit and the <span class="src">amber cells</span>
       mark where the change has reached — it stays local until row 5, where <b>step 5 folds every lane and
-      front into one byte and XORs it back</b>, exploding the change across all lanes at once
+      front into one byte and XORs it back</b>, spreading the change across all lanes at once
       (<span class="src">cipher.c pompom_block</span>).</div>
   </section>
 
   <!-- ============ FIGURE II — AVALANCHE / WARMUP ============ -->
   <section>
-    <div class="kicker"><span class="n">II</span> diffusion · why the cross-lane fold is not optional</div>
+    <div class="kicker"><span class="n">II</span> diffusion · the role of the cross-lane fold</div>
     <h2>Without step 5, a 1-bit key change moves ~10% of bits. With it, ~50%.</h2>
     <p class="prose">Eight independent lanes are eight independent little ciphers — a one-bit key change
       only avalanches to <b>about 10%</b> of output bits, because it never leaves its lane. Step 5, the
@@ -255,7 +255,7 @@
 
   <!-- ============ FIGURE IV — SPEED-BAND PADLOCK ============ -->
   <section>
-    <div class="kicker"><span class="n">IV</span> authentication · the passphrase is what you type and how you type it</div>
+    <div class="kicker"><span class="n">IV</span> authentication · keystroke timing folded into key material</div>
     <h2>Four log-spaced speed bands fold your rhythm into the key.</h2>
     <p class="prose">The padlock in <code>profile.h</code> turns keystroke <i>timing</i> into key material.
       Each inter-key interval is quantized to <b>2 bits</b> — <code>SLOW ≥ 800ms</code>,
@@ -312,6 +312,40 @@
     </div>
   </section>
 
+  <!-- ============ RESEARCH FOLLOW-UPS ============ -->
+  <section>
+    <div class="kicker"><span class="n">·</span> for researchers · open questions</div>
+    <h2>Research follow-ups.</h2>
+    <p class="prose">Each item below is an unresolved question tied to one of the instruments above.
+      They are stated concretely enough to be picked up as a self-contained study.</p>
+    <div class="rules">
+      <div class="rule"><div class="n">Q1</div><div class="h">Minimum warmup for full avalanche</div>
+        <p>Figure II fixes <code>pompom_init</code> at 4 warmup blocks. Characterize the avalanche
+          curve across all 64 single-bit key differences and all seeds: is 4 the tight bound for
+          reaching ~50%, or does a worst-case key need more? Report the distribution, not just the mean.</p></div>
+      <div class="rule"><div class="n">Q2</div><div class="h">Diffusion without the global fold</div>
+        <p>Step 5 couples lanes through a single XOR of <code>front ^ ⊕lane[i]</code>. Does a sparser
+          coupling (e.g. a fixed lane permutation or pairwise mixing) reach the same steady-state
+          avalanche in equal or fewer blocks, and at what cost to the per-block instruction count?</p></div>
+      <div class="rule"><div class="n">Q3</div><div class="h">Bias in the block step</div>
+        <p>Run the 7-step transform through a standard statistical battery (per-lane and 16-byte
+          keystream) and search for differential or linear characteristics over the ordered steps.
+          Do the fixed rotations <code>{1,2,3,4,5,6,7,5}</code> and S-box swap leave any measurable bias?</p></div>
+      <div class="rule"><div class="n">Q4</div><div class="h">Replay window under reordering</div>
+        <p>The rx gate accepts only <code>seq ≥ rx_seq</code>, so any out-of-order but legitimate packet
+          is dropped. Quantify loss over lossy/reordering links and evaluate a bounded sliding window or
+          bitmap that admits reordering while still bounding replay memory.</p></div>
+      <div class="rule"><div class="n">Q5</div><div class="h">Entropy of the profiled dial-lock</div>
+        <p>The padlock quantizes each interval to one of 4 speed bands. Measure the realized entropy of
+          band sequences from human typists (not the schematic rhythm here) and estimate guessing
+          resistance as a function of passphrase length and the match tolerance.</p></div>
+      <div class="rule"><div class="n">Q6</div><div class="h">Tolerance vs. false accept/reject</div>
+        <p>Sweep <code>pompom_profile_match</code> tolerance (±0, ±1, ±2 bands) against enrollment and
+          attempt data to map the false-accept / false-reject trade-off. Is there a per-user tolerance
+          that outperforms a fixed global setting?</p></div>
+    </div>
+  </section>
+
   <footer>
     <p><b>Pipeline in one line:</b> <code>pompom_init</code> (4 warmup blocks) → per-block 7-step lane
       cascade emitting 16 keystream bytes → XOR over payload → framed by a 10-byte
@@ -319,8 +353,7 @@
       into the same 8 lanes.</p>
     <p style="margin-top:12px">Cipher: <b>include/pompom/cipher.h</b> · transport: <b>proto.h / net.h</b> ·
       padlock: <b>padlock.h / profile.h</b> · accel: <b>accel.h · asm/arm · asm/x86_64</b> ·
-      narrative: <b>docs/pompom-system-manual.html</b>. Toggle theme — instrument in the dark,
-      blueprint in the light.</p>
+      narrative: <b>docs/pompom-system-manual.html</b>. Toggle theme for light or dark rendering.</p>
   </footer>
 
 </div>
