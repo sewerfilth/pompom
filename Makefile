@@ -35,7 +35,7 @@ endif
 # Toolchain defaults
 CC      ?= cc
 AR      ?= ar
-CFLAGS  += -Wall -Wextra -Werror -Iinclude
+CFLAGS  += -Wall -Wextra -Werror -Iinclude -MMD -MP
 ARFLAGS := rcs
 
 # Platform detection
@@ -138,3 +138,7 @@ $(BUILDDIR):
 
 clean:
 	rm -rf build/
+
+# Header dependencies (struct layouts are shared across TUs — a stale object
+# built against an old header silently corrupts memory).
+-include $(C_OBJ:.o=.d)
