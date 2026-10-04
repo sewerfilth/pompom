@@ -87,7 +87,7 @@ if "%ARCH%"=="x86_64" (
     if !ERRORLEVEL!==0 (
         for %%f in (asm\x86_64\*.asm) do (
             echo   assemble %%~nf.asm
-            nasm -f win64 -DWIN64 -o "%BUILDDIR%\%%~nf.obj" "%%f"
+            nasm -f win64 -DWIN64 -Iasm\x86_64\ -o "%BUILDDIR%\%%~nf.obj" "%%f"
             if errorlevel 1 exit /b 1
         )
     ) else (
@@ -144,7 +144,7 @@ if "%ARCH%"=="x86_64" (
     if !ERRORLEVEL!==0 (
         for %%f in (asm\x86_64\*.asm) do (
             echo   assemble %%~nf.asm
-            nasm -f win64 -DWIN64 -o "%BUILDDIR%\%%~nf.o" "%%f"
+            nasm -f win64 -DWIN64 -Iasm\x86_64\ -o "%BUILDDIR%\%%~nf.o" "%%f"
             if errorlevel 1 exit /b 1
         )
     )

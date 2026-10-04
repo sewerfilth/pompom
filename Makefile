@@ -52,7 +52,7 @@ ifndef TOOLCHAIN
     endif
   else ifeq ($(ARCH),x86_64)
     AS      := nasm
-    ASFLAGS := -f elf64
+    ASFLAGS := -f elf64 -Iasm/x86_64/
     ASM_EXT := asm
   else ifeq ($(ARCH),x86_32)
     AS      := nasm
@@ -66,7 +66,7 @@ ifndef TOOLCHAIN
   # macOS overrides (only for native builds, not cross-compilation)
   ifeq ($(UNAME_S),Darwin)
     ifeq ($(ARCH),x86_64)
-      ASFLAGS := -f macho64 -DMACOS
+      ASFLAGS := -f macho64 -DMACOS -Iasm/x86_64/
     else ifeq ($(ARCH),x86_32)
       ASFLAGS := -f macho32 -DMACOS
     endif

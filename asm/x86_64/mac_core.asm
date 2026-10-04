@@ -12,19 +12,14 @@
 ; functions in src/mac.c.
 ;
 
-%ifdef MACOS
-  %define DECL(x) _ %+ x
-%else
-  %define DECL(x) x
-%endif
+%include "x64_abi.inc"
 
 default rel
 
 section .text
 
 ; ---- key load + clamp ----
-global DECL(pompom_poly1305_init)
-DECL(pompom_poly1305_init):
+FUNC pompom_poly1305_init
     mov     rdx, 0x0ffffffc0fffffff
     mov     rax, [rsi]
     and     rax, rdx
@@ -45,8 +40,7 @@ DECL(pompom_poly1305_init):
 
 ; ---- block multiply / partial reduce ----
 ;   rdi = p, rsi = in, rdx = nblocks, rcx = padbit
-global DECL(pompom_poly1305_blocks)
-DECL(pompom_poly1305_blocks):
+FUNC pompom_poly1305_blocks
     test    rdx, rdx
     jz      .pb_none
     push    rbx
@@ -133,8 +127,7 @@ DECL(pompom_poly1305_blocks):
 
 ; ---- final reduce + add s ----
 ;   rdi = p, rsi = tag
-global DECL(pompom_poly1305_emit)
-DECL(pompom_poly1305_emit):
+FUNC pompom_poly1305_emit
     mov     r8,  [rdi+32]
     mov     r9,  [rdi+40]
     mov     rcx, [rdi+48]
@@ -158,8 +151,7 @@ DECL(pompom_poly1305_emit):
     ret
 
 ; ---- constant-time 16-byte compare ----
-global DECL(pompom_tag_eq)
-DECL(pompom_tag_eq):
+FUNC pompom_tag_eq
     mov     rax, [rdi]
     xor     rax, [rsi]
     mov     rdx, [rdi+8]

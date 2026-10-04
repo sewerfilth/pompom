@@ -69,9 +69,10 @@ int pompom_sack_merge_ref(pompom_sack_t *s, uint32_t rtop, uint64_t rbits,
     return 0;
 }
 
-/* ---- Dispatch: asm where it exists (SysV x86_64, arm64), else the reference ---- */
+/* ---- Dispatch: asm where it exists (x86_64 -- SysV, or Win64 through the entry
+ * thunks of asm/x86_64/x64_abi.inc -- and arm64), else the reference ---- */
 
-#if defined(__aarch64__) || (defined(__x86_64__) && !defined(_WIN32))
+#if defined(__aarch64__) || defined(__x86_64__) || defined(_M_X64)
 /* asm/arm/side_core.S, asm/x86_64/side_core.asm provide pompom_side_init,
  * pompom_replay_*, pompom_sack_merge. */
 #else

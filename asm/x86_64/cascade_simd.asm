@@ -11,11 +11,7 @@
 ; S-box via AES-NI AESENCLAST / AESDECLAST.
 ;
 
-%ifdef MACOS
-  %define DECL(x) _ %+ x
-%else
-  %define DECL(x) x
-%endif
+%include "x64_abi.inc"
 
 default rel
 
@@ -55,8 +51,7 @@ section .text
 
 ; void pompom_cascade_x_aesni(uint8_t states[8])
 ; X: ROL per lane, then AESENCLAST (even) / AESDECLAST (odd)
-global DECL(pompom_cascade_x_aesni)
-DECL(pompom_cascade_x_aesni):
+FUNC pompom_cascade_x_aesni
     movq    xmm0, [rdi]
 
     ; Scalar byte rotations — X amounts: {1,2,3,4,5,6,7,5}
@@ -121,8 +116,7 @@ DECL(pompom_cascade_x_aesni):
 
 ; void pompom_cascade_y_aesni(uint8_t states[8])
 ; Y: ROR per lane, then AESDECLAST (even) / AESENCLAST (odd)
-global DECL(pompom_cascade_y_aesni)
-DECL(pompom_cascade_y_aesni):
+FUNC pompom_cascade_y_aesni
     movq    xmm0, [rdi]
 
     ; Scalar byte rotations — Y amounts: {1,3,5,2,7,4,6,1}

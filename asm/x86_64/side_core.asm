@@ -19,11 +19,7 @@
 ; (both asserted in src/side.c)
 ;
 
-%ifdef MACOS
-  %define DECL(x) _ %+ x
-%else
-  %define DECL(x) x
-%endif
+%include "x64_abi.inc"
 
 default rel
 
@@ -32,8 +28,7 @@ extern DECL(pompom_blockN)
 section .text
 
 ; ---- per-packet state init ----
-global DECL(pompom_side_init)
-DECL(pompom_side_init):
+FUNC pompom_side_init
     mov     eax, [rdx]
     bswap   eax                     ; base as big-endian u32
     xor     eax, ecx                ; t = BE(nonce)
@@ -53,6 +48,22 @@ DECL(pompom_side_init):
     mov     [rdi+1], rax            ; lane[0..7] = key
 
     ; 4 warm-up blocks into a stack scratch (72 keeps rsp 16-aligned at the call)
+%ifdef WIN64
+    ; pompom_blockN is a Win64 C function: args in rcx rdx r8, and 32 bytes
+    ; of shadow space below the scratch (104 = 32 + 72 keeps the alignment).
+    sub     rsp, 104
+    mov     rcx, rdi
+    lea     rdx, [rsp+32]
+    mov     r8d, 4
+    call    pompom_blockN
+    pxor    xmm0, xmm0
+    movdqu  [rsp+32], xmm0
+    movdqu  [rsp+48], xmm0
+    movdqu  [rsp+64], xmm0
+    movdqu  [rsp+80], xmm0
+    add     rsp, 104
+    ret
+%else
     sub     rsp, 72
     mov     rsi, rsp
     mov     edx, 4
@@ -68,10 +79,10 @@ DECL(pompom_side_init):
     movdqu  [rsp+48], xmm0
     add     rsp, 72
     ret
+%endif
 
 ; ---- replay window: check ----
-global DECL(pompom_replay_check)
-DECL(pompom_replay_check):
+FUNC pompom_replay_check
     xor     eax, eax
     test    esi, esi
     jz      .rc_ret                 ; seq 0 is never fresh
@@ -91,8 +102,7 @@ DECL(pompom_replay_check):
     ret
 
 ; ---- replay window: commit ----
-global DECL(pompom_replay_commit)
-DECL(pompom_replay_commit):
+FUNC pompom_replay_commit
     mov     edx, [rdi]              ; top
     mov     rax, [rdi+8]            ; bits
     cmp     esi, edx
@@ -123,8 +133,7 @@ DECL(pompom_replay_commit):
 ; int pompom_sack_merge(pompom_sack_t *s, uint32_t rtop, uint64_t rbits,
 ;                       uint64_t *newly_acked, uint64_t *newly_lost)
 ;   rdi = s, esi = rtop, rdx = rbits, rcx = &newly_acked, r8 = &newly_lost
-global DECL(pompom_sack_merge)
-DECL(pompom_sack_merge):
+FUNC pompom_sack_merge
     mov     r9, rcx                 ; free cl for shifts
     mov     eax, [rdi]              ; top
     cmp     esi, eax

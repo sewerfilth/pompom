@@ -19,14 +19,11 @@
 ; pompom_state_t layout: front@0 (u8), lane@1 (8xu8), t@12 (u32).
 ;
 ; No CALL is made, so the 128-byte System V red zone below rsp is used for the
-; lane scratch (LANE = [rsp-16], 8 bytes). rsp is never modified.
+; lane scratch (LANE = [rsp-16], 8 bytes). rsp is never modified (on Win64,
+; which has no red zone, the body moves rsp down 16 instead; see RZ).
 ;
 
-%ifdef MACOS
-  %define DECL(x) _ %+ x
-%else
-  %define DECL(x) x
-%endif
+%include "x64_abi.inc"
 
 default rel
 
@@ -76,21 +73,28 @@ ppN_sbox_x:
 
 section .text
 
-; LANE scratch base in the red zone. LANE[i] = [rsp-16+i].
+; LANE scratch base. LANE[i] = [rsp+RZ+i]: the SysV red zone (rsp-16) on
+; macOS/ELF. Win64 has no red zone, so there the body moves rsp down 16 on
+; entry and the slot is [rsp+0] (no CALL is made either way).
+%ifdef WIN64
+  %define RZ 0
+%else
+  %define RZ -16
+%endif
 
 ; One full block. Consumes r8b=front, r9d=t, LANE[]=lane; writes 16B at [rsi];
 ; advances rsi by 16. Clobbers rax, rcx, xmm1..xmm3.
 %macro PP_BLK 0
     ; ---- cascade_x: ROL per lane {1,2,3,4,5,6,7,5} ----
-    rol     byte [rsp-16+0], 1
-    rol     byte [rsp-16+1], 2
-    rol     byte [rsp-16+2], 3
-    rol     byte [rsp-16+3], 4
-    rol     byte [rsp-16+4], 5
-    rol     byte [rsp-16+5], 6
-    rol     byte [rsp-16+6], 7
-    rol     byte [rsp-16+7], 5
-    movq    xmm1, [rsp-16]
+    rol     byte [rsp+RZ+0], 1
+    rol     byte [rsp+RZ+1], 2
+    rol     byte [rsp+RZ+2], 3
+    rol     byte [rsp+RZ+3], 4
+    rol     byte [rsp+RZ+4], 5
+    rol     byte [rsp+RZ+5], 6
+    rol     byte [rsp+RZ+6], 7
+    rol     byte [rsp+RZ+7], 5
+    movq    xmm1, [rsp+RZ]
     pxor    xmm1, xmm12             ; ^ x_salts
     movdqa  xmm2, xmm1
     pshufb  xmm2, xmm8              ; even_scatter
@@ -101,51 +105,51 @@ section .text
     pshufb  xmm2, xmm10             ; aese_gather
     pshufb  xmm3, xmm11             ; aesd_gather
     punpcklbw xmm2, xmm3
-    movq    [rsp-16], xmm2
+    movq    [rsp+RZ], xmm2
 
     ; ---- time-mix: lane[i] ^= rol8((t >> (i&3)) & 0xff, yrot[i]) ----
     ; yrot = {1,3,5,2,7,4,6,1}
     mov     eax, r9d
     rol     al, 1
-    xor     [rsp-16+0], al
+    xor     [rsp+RZ+0], al
     mov     eax, r9d
     shr     eax, 1
     rol     al, 3
-    xor     [rsp-16+1], al
+    xor     [rsp+RZ+1], al
     mov     eax, r9d
     shr     eax, 2
     rol     al, 5
-    xor     [rsp-16+2], al
+    xor     [rsp+RZ+2], al
     mov     eax, r9d
     shr     eax, 3
     rol     al, 2
-    xor     [rsp-16+3], al
+    xor     [rsp+RZ+3], al
     mov     eax, r9d
     rol     al, 7
-    xor     [rsp-16+4], al
+    xor     [rsp+RZ+4], al
     mov     eax, r9d
     shr     eax, 1
     rol     al, 4
-    xor     [rsp-16+5], al
+    xor     [rsp+RZ+5], al
     mov     eax, r9d
     shr     eax, 2
     rol     al, 6
-    xor     [rsp-16+6], al
+    xor     [rsp+RZ+6], al
     mov     eax, r9d
     shr     eax, 3
     rol     al, 1
-    xor     [rsp-16+7], al
+    xor     [rsp+RZ+7], al
 
     ; ---- cascade_y: ROR per lane {1,3,5,2,7,4,6,1}, S-boxes swapped ----
-    ror     byte [rsp-16+0], 1
-    ror     byte [rsp-16+1], 3
-    ror     byte [rsp-16+2], 5
-    ror     byte [rsp-16+3], 2
-    ror     byte [rsp-16+4], 7
-    ror     byte [rsp-16+5], 4
-    ror     byte [rsp-16+6], 6
-    ror     byte [rsp-16+7], 1
-    movq    xmm1, [rsp-16]
+    ror     byte [rsp+RZ+0], 1
+    ror     byte [rsp+RZ+1], 3
+    ror     byte [rsp+RZ+2], 5
+    ror     byte [rsp+RZ+3], 2
+    ror     byte [rsp+RZ+4], 7
+    ror     byte [rsp+RZ+5], 4
+    ror     byte [rsp+RZ+6], 6
+    ror     byte [rsp+RZ+7], 1
+    movq    xmm1, [rsp+RZ]
     pxor    xmm1, xmm13             ; ^ y_salts
     movdqa  xmm2, xmm1
     pshufb  xmm2, xmm8              ; even_scatter
@@ -156,11 +160,11 @@ section .text
     pshufb  xmm2, xmm11             ; aesd_gather (swapped)
     pshufb  xmm3, xmm10             ; aese_gather
     punpcklbw xmm2, xmm3
-    movq    [rsp-16], xmm2
+    movq    [rsp+RZ], xmm2
 
     ; ---- front = sbox_x[ rol8(front ^ lane[0], 3) ^ 0xB7 ] ----
     ; lane[0] here is post-cascade_y (pre-mix)
-    mov     al, [rsp-16+0]
+    mov     al, [rsp+RZ+0]
     xor     al, r8b
     rol     al, 3
     xor     al, 0xB7
@@ -169,22 +173,22 @@ section .text
 
     ; ---- mix = front ^ lane[0..7]; lane[i] ^= mix ----
     mov     al, r8b
-    xor     al, [rsp-16+0]
-    xor     al, [rsp-16+1]
-    xor     al, [rsp-16+2]
-    xor     al, [rsp-16+3]
-    xor     al, [rsp-16+4]
-    xor     al, [rsp-16+5]
-    xor     al, [rsp-16+6]
-    xor     al, [rsp-16+7]
-    xor     [rsp-16+0], al
-    xor     [rsp-16+1], al
-    xor     [rsp-16+2], al
-    xor     [rsp-16+3], al
-    xor     [rsp-16+4], al
-    xor     [rsp-16+5], al
-    xor     [rsp-16+6], al
-    xor     [rsp-16+7], al
+    xor     al, [rsp+RZ+0]
+    xor     al, [rsp+RZ+1]
+    xor     al, [rsp+RZ+2]
+    xor     al, [rsp+RZ+3]
+    xor     al, [rsp+RZ+4]
+    xor     al, [rsp+RZ+5]
+    xor     al, [rsp+RZ+6]
+    xor     al, [rsp+RZ+7]
+    xor     [rsp+RZ+0], al
+    xor     [rsp+RZ+1], al
+    xor     [rsp+RZ+2], al
+    xor     [rsp+RZ+3], al
+    xor     [rsp+RZ+4], al
+    xor     [rsp+RZ+5], al
+    xor     [rsp+RZ+6], al
+    xor     [rsp+RZ+7], al
 
     inc     r9d                     ; t++
 
@@ -192,55 +196,55 @@ section .text
     ; ks[0] = front
     mov     [rsi+0], r8b
     ; ks[1..8] = m0..m7
-    mov     al, [rsp-16+0]
+    mov     al, [rsp+RZ+0]
     mov     [rsi+1], al
-    mov     al, [rsp-16+1]
+    mov     al, [rsp+RZ+1]
     mov     [rsi+2], al
-    mov     al, [rsp-16+2]
+    mov     al, [rsp+RZ+2]
     mov     [rsi+3], al
-    mov     al, [rsp-16+3]
+    mov     al, [rsp+RZ+3]
     mov     [rsi+4], al
-    mov     al, [rsp-16+4]
+    mov     al, [rsp+RZ+4]
     mov     [rsi+5], al
-    mov     al, [rsp-16+5]
+    mov     al, [rsp+RZ+5]
     mov     [rsi+6], al
-    mov     al, [rsp-16+6]
+    mov     al, [rsp+RZ+6]
     mov     [rsi+7], al
-    mov     al, [rsp-16+7]
+    mov     al, [rsp+RZ+7]
     mov     [rsi+8], al
     ; ks[9] = m0 ^ m3 ^ (t & 0xff)
-    mov     al, [rsp-16+0]
-    xor     al, [rsp-16+3]
+    mov     al, [rsp+RZ+0]
+    xor     al, [rsp+RZ+3]
     xor     al, r9b
     mov     [rsi+9], al
     ; ks[10] = m1 ^ front ^ (t >> 8)
-    mov     al, [rsp-16+1]
+    mov     al, [rsp+RZ+1]
     xor     al, r8b
     mov     ecx, r9d
     shr     ecx, 8
     xor     al, cl
     mov     [rsi+10], al
     ; ks[11] = m2 ^ m6
-    mov     al, [rsp-16+2]
-    xor     al, [rsp-16+6]
+    mov     al, [rsp+RZ+2]
+    xor     al, [rsp+RZ+6]
     mov     [rsi+11], al
     ; ks[12] = m4 ^ m7
-    mov     al, [rsp-16+4]
-    xor     al, [rsp-16+7]
+    mov     al, [rsp+RZ+4]
+    xor     al, [rsp+RZ+7]
     mov     [rsi+12], al
     ; ks[13] = m5 ^ front
-    mov     al, [rsp-16+5]
+    mov     al, [rsp+RZ+5]
     xor     al, r8b
     mov     [rsi+13], al
     ; ks[14] = m0 ^ m7 ^ (t * 13)
-    mov     al, [rsp-16+0]
-    xor     al, [rsp-16+7]
+    mov     al, [rsp+RZ+0]
+    xor     al, [rsp+RZ+7]
     imul    ecx, r9d, 13
     xor     al, cl
     mov     [rsi+14], al
     ; ks[15] = m2 ^ m5 ^ (t * 7)
-    mov     al, [rsp-16+2]
-    xor     al, [rsp-16+5]
+    mov     al, [rsp+RZ+2]
+    xor     al, [rsp+RZ+5]
     imul    ecx, r9d, 7
     xor     al, cl
     mov     [rsi+15], al
@@ -252,10 +256,12 @@ section .text
 ; It must only be called on CPUs where AES-NI is present — the C dispatcher
 ; in cipher.c (pompom_blockN) gates it behind POMPOM_ACCEL_AESNI and otherwise
 ; loops the single-block path (which uses the SSE2/XMM or scalar cascade).
-global DECL(pompom_blockN_aesni)
-DECL(pompom_blockN_aesni):
+FUNC pompom_blockN_aesni
     test    edx, edx
     jz      .ret
+%ifdef WIN64
+    sub     rsp, 16                 ; LANE scratch above rsp (no red zone)
+%endif
 
     ; ---- load cascade constants once ----
     lea     r10, [rel ppN_sbox_x]
@@ -271,7 +277,7 @@ DECL(pompom_blockN_aesni):
     movzx   r8d, byte [rdi]         ; front
     mov     r9d, [rdi+12]           ; t
     mov     rax, [rdi+1]            ; lane[0..7] (unaligned load)
-    mov     [rsp-16], rax           ; -> red-zone LANE scratch
+    mov     [rsp+RZ], rax           ; -> red-zone LANE scratch
 
 .loop:
     PP_BLK
@@ -281,8 +287,11 @@ DECL(pompom_blockN_aesni):
     ; ---- store state back ----
     mov     [rdi], r8b
     mov     [rdi+12], r9d
-    mov     rax, [rsp-16]
+    mov     rax, [rsp+RZ]
     mov     [rdi+1], rax
+%ifdef WIN64
+    add     rsp, 16
+%endif
 
 .ret:
     ret

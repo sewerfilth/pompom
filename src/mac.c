@@ -109,9 +109,10 @@ int pompom_tag_eq_ref(const uint8_t a[POMPOM_TAG_SIZE], const uint8_t b[POMPOM_T
     return (int)(1 & ((d - 1) >> 63 & ~(d >> 63)));   /* d == 0, no branch */
 }
 
-/* ---- Dispatch: asm where it exists (SysV x86_64, arm64), else the reference ---- */
+/* ---- Dispatch: asm where it exists (x86_64 -- SysV, or Win64 through the entry
+ * thunks of asm/x86_64/x64_abi.inc -- and arm64), else the reference ---- */
 
-#if defined(__aarch64__) || (defined(__x86_64__) && !defined(_WIN32))
+#if defined(__aarch64__) || defined(__x86_64__) || defined(_M_X64)
 /* asm/arm/mac_core.S, asm/x86_64/mac_core.asm provide pompom_poly1305_init,
  * _blocks, _emit and pompom_tag_eq. */
 #else

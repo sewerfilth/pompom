@@ -8,11 +8,7 @@
 ; Return in eax.
 ;
 
-%ifdef MACOS
-  %define DECL(x) _ %+ x
-%else
-  %define DECL(x) x
-%endif
+%include "x64_abi.inc"
 
 default rel
 
@@ -62,8 +58,7 @@ sbox_y:
 section .text
 
 ; uint8_t pompom_mutate_x(uint8_t state, uint8_t rot, uint8_t salt, uint8_t sbox_id)
-global DECL(pompom_mutate_x)
-DECL(pompom_mutate_x):
+FUNC pompom_mutate_x
     movzx   r8d, cl             ; save sbox_id (before cl is clobbered)
     movzx   eax, dil            ; state
     mov     cl, sil             ; rot into cl for variable rotate
@@ -77,8 +72,7 @@ DECL(pompom_mutate_x):
     ret
 
 ; uint8_t pompom_mutate_y(uint8_t state, uint8_t rot, uint8_t salt, uint8_t sbox_id)
-global DECL(pompom_mutate_y)
-DECL(pompom_mutate_y):
+FUNC pompom_mutate_y
     movzx   r8d, cl
     movzx   eax, dil
     mov     cl, sil
