@@ -22,6 +22,14 @@
 #define POMPOM_PKT_COOKIE   0x05     /* stateless HELLO cookie (cleartext) */
 
 /*
+ * Returned by pompom_pkt_hello and pompom_pkt_accept when the OS random source
+ * fails. No packet is written and the session is not established. Hosts and
+ * clients built on this codec stop: see pompom_host_recv and
+ * pompom_client_start.
+ */
+#define POMPOM_ERR_RANDOM   (-2)
+
+/*
  * Packet layout (all multi-byte fields big-endian):
  *
  *  0      2    3    4        8      10

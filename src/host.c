@@ -39,6 +39,7 @@ struct pompom_host {
     uint8_t     side_offer;
     uint32_t    sim_loss_ppm;
     uint32_t    sim_rng;
+    uint8_t     rng_failed;  /* sticky: the OS random source failed, stop */
 
     /* stateless HELLO cookies */
     int             cookie_mode;
@@ -94,19 +95,33 @@ static uint64_t addr_hash(const struct sockaddr_storage *addr) {
  * Forging needs the pad, i.e. breaking pompom as a PRF under an 8-byte key.
  */
 
-static void cookie_secret_new(cookie_secret_t *s, uint32_t epoch) {
-    s->live = 1;
-    pp_fill_random(s->key, sizeof(s->key));
-    pp_fill_random(s->base, sizeof(s->base));
-    pp_fill_random(s->r, sizeof(s->r));
-    s->epoch = epoch;
+/* 0, or -1 if the random source failed (*s is then unchanged). */
+static int cookie_secret_new(cookie_secret_t *s, uint32_t epoch) {
+    cookie_secret_t n = {0};
+    if (pp_fill_random(n.key, sizeof(n.key)) != 0 ||
+        pp_fill_random(n.base, sizeof(n.base)) != 0 ||
+        pp_fill_random(n.r, sizeof(n.r)) != 0)
+        return -1;
+    n.live = 1;
+    n.epoch = epoch;
+    *s = n;
+    memset(&n, 0, sizeof(n));
+    return 0;
 }
 
-static void cookie_rotate(pompom_host_t *h, uint64_t now) {
+/* A failed rotation keeps the old secrets and stops the host (rng_failed). */
+static int cookie_rotate(pompom_host_t *h, uint64_t now) {
+    cookie_secret_t next;
+    if (cookie_secret_new(&next, h->ck[0].epoch + 1) != 0) {
+        h->rng_failed = 1;
+        return -1;
+    }
     h->ck[1] = h->ck[0];
-    cookie_secret_new(&h->ck[0], h->ck[1].epoch + 1);
+    h->ck[0] = next;
+    memset(&next, 0, sizeof(next));
     h->ck_counter = 0;
     h->ck_rotated_ms = now;
+    return 0;
 }
 
 static void cookie_tag(const cookie_secret_t *s, const struct sockaddr_storage *from,
@@ -126,13 +141,15 @@ static void cookie_tag(const cookie_secret_t *s, const struct sockaddr_storage *
     memset(&st, 0, sizeof(st)); memset(ks, 0, sizeof(ks)); memset(key, 0, sizeof(key));
 }
 
-static void cookie_make(pompom_host_t *h, const struct sockaddr_storage *from,
-                        const uint8_t *hello, uint8_t cookie[POMPOM_COOKIE_SIZE]) {
-    if (h->ck_counter == UINT32_MAX) cookie_rotate(h, pp_now_ms());   /* never reuse a pad */
+static int cookie_make(pompom_host_t *h, const struct sockaddr_storage *from,
+                       const uint8_t *hello, uint8_t cookie[POMPOM_COOKIE_SIZE]) {
+    if (h->ck_counter == UINT32_MAX && cookie_rotate(h, pp_now_ms()) != 0)
+        return -1;   /* never reuse a pad */
     uint32_t c = h->ck_counter++;
     cookie[0] = (uint8_t)(c >> 24); cookie[1] = (uint8_t)(c >> 16);
     cookie[2] = (uint8_t)(c >> 8);  cookie[3] = (uint8_t)c;
     cookie_tag(&h->ck[0], from, hello, c, cookie + 4);
+    return 0;
 }
 
 /* 1 if cookie was issued to this address + HELLO under the current or previous secret. */
@@ -154,7 +171,7 @@ static int cookie_ok(const pompom_host_t *h, const struct sockaddr_storage *from
 static int cookie_needed(pompom_host_t *h, uint64_t now) {
     if (now - h->ck_rotated_ms >= POMPOM_COOKIE_ROTATE_MS) {
         int stale = now - h->ck_rotated_ms >= 2 * (uint64_t)POMPOM_COOKIE_ROTATE_MS;
-        cookie_rotate(h, now);
+        if (cookie_rotate(h, now) != 0) return 1;
         if (stale) h->ck[1].live = 0;   /* idle for 2+ periods: previous is expired too */
     }
     if (h->cookie_mode == POMPOM_COOKIE_OFF)    return 0;
@@ -264,7 +281,7 @@ pompom_host_t *pompom_host_create_key(const uint8_t *key, size_t key_len, uint16
     memcpy(h->key, key, key_len);
     h->key_len = key_len;
     h->cookie_mode = POMPOM_COOKIE_LOAD;
-    cookie_secret_new(&h->ck[0], 1);
+    if (cookie_secret_new(&h->ck[0], 1) != 0) { free(h); return NULL; }
     h->ck_rotated_ms = h->load_win_ms = pp_now_ms();
 
     h->fd = socket(AF_INET6, SOCK_DGRAM, 0);
@@ -335,6 +352,7 @@ int pompom_host_recv_ex(pompom_host_t *h, uint32_t *peer_id,
     int64_t deadline = pp_deadline(timeout_ms);
 
     for (;;) {
+        if (h->rng_failed) return -1;
         if (h->idle_ms) sweep_idle(h, pp_now_ms());
 
         struct pollfd pfd = { .fd = h->fd, .events = POLLIN };
@@ -355,14 +373,16 @@ int pompom_host_recv_ex(pompom_host_t *h, uint32_t *peer_id,
         if (!p && raw[2] == POMPOM_PKT_HELLO) {
             if (n < (ssize_t)(POMPOM_HDR_SIZE + 4) || raw[0] != 0x50 || raw[1] != 0x50)
                 continue;
-            if (cookie_needed(h, pp_now_ms())) {
+            int need = cookie_needed(h, pp_now_ms());
+            if (h->rng_failed) return -1;
+            if (need) {
                 /* No allocation until the client proves it receives at this address. */
                 const uint8_t *ck = pompom_pkt_hello_cookie(raw, (size_t)n);
                 if (!ck) continue;   /* pre-cookie client: cannot prove it, drop */
                 if (!cookie_ok(h, &from, raw, ck)) {
                     uint8_t cookie[POMPOM_COOKIE_SIZE];
                     uint8_t cpkt[POMPOM_HDR_SIZE + POMPOM_COOKIE_SIZE];
-                    cookie_make(h, &from, raw, cookie);
+                    if (cookie_make(h, &from, raw, cookie) != 0) return -1;
                     int clen = pompom_pkt_cookie(cookie, cpkt, sizeof(cpkt));
                     if (clen > 0 && clen <= n)   /* never larger than what asked */
                         sendto(h->fd, (const char *)cpkt, (size_t)clen, 0,
@@ -381,6 +401,10 @@ int pompom_host_recv_ex(pompom_host_t *h, uint32_t *peer_id,
                        (struct sockaddr *)&from, fromlen);
             else
                 remove_peer(h, p);
+            if (alen == POMPOM_ERR_RANDOM) {
+                h->rng_failed = 1;
+                return -1;
+            }
             continue;   /* handshake consumed, wait for DATA */
         }
 

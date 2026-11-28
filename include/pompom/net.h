@@ -34,7 +34,8 @@ pompom_host_t *pompom_host_create(const uint8_t key[8], uint16_t port);
 /*
  * Bind with an 8- or 32-byte PSK. 32 bytes is recommended: session keys are then
  * derived per handshake and tags are mandatory (see pompom/proto.h). Clients must
- * use the same PSK size. Returns NULL on bad key_len or bind failure.
+ * use the same PSK size. Returns NULL on bad key_len, bind failure or a failure
+ * of the OS random source.
  */
 pompom_host_t *pompom_host_create_key(const uint8_t *key, size_t key_len, uint16_t port);
 
@@ -89,6 +90,9 @@ void pompom_host_set_sim_loss(pompom_host_t *host, uint32_t ppm);
  * Handshakes (HELLO/ACCEPT) and keepalives are consumed internally.
  * Returns payload bytes written to buf (truncated to bufsize), 0 on
  * timeout, -1 on error. Sets *peer_id to the sending peer's ID.
+ * A failure of the OS random source (during a handshake or a cookie secret
+ * rotation) is sticky: every later call returns -1 and the host must be
+ * destroyed.
  * timeout_ms: -1 = block forever, 0 = non-blocking.
  */
 int pompom_host_recv(pompom_host_t *host, uint32_t *peer_id,
@@ -163,7 +167,7 @@ typedef struct pompom_client pompom_client_t;
 /*
  * Begin connecting without blocking: resolves host, sends the first HELLO and
  * returns. key_len is 8 (compatibility) or 32 (recommended). Returns NULL on
- * immediate failure (resolve, socket, bad arguments).
+ * immediate failure (resolve, socket, bad arguments, random source).
  */
 pompom_client_t *pompom_client_start(const uint8_t *key, size_t key_len,
                                      const char *host, uint16_t port, uint32_t flags);

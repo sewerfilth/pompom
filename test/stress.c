@@ -18,6 +18,7 @@
 #include <signal.h>
 #include <poll.h>
 #include <sys/socket.h>
+#include <sys/resource.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
 
@@ -2253,6 +2254,77 @@ static int test_proxy_rule_management(void) {
     return rc == 0 && bad != 0;
 }
 
+/* ================================================================
+ * Random source failure: nothing is keyed, the host stops
+ * ================================================================ */
+
+/* Limit descriptors to the lowest free one: /dev/urandom cannot be opened,
+ * while poll() on the sockets already open keeps working. */
+static void rng_break(struct rlimit *saved) {
+    getrlimit(RLIMIT_NOFILE, saved);
+    struct rlimit none = *saved;
+    int lowest = dup(0);
+    close(lowest);
+    none.rlim_cur = (rlim_t)lowest;
+    setrlimit(RLIMIT_NOFILE, &none);
+}
+
+static void rng_restore(const struct rlimit *saved) { setrlimit(RLIMIT_NOFILE, saved); }
+
+static int test_rng_failure(void) {
+    const uint16_t port = 9945;
+    uint8_t key[32] = {7};
+    uint8_t hello[64], accept[64], buf[64];
+    pompom_session_t c, s;
+    struct rlimit saved;
+    uint32_t peer;
+
+    pompom_session_init_key(&c, key, 32);
+    pompom_session_init_key(&s, key, 32);
+
+    rng_break(&saved);
+    int hello_err = pompom_pkt_hello(&c, hello, sizeof(hello)) == POMPOM_ERR_RANDOM;
+    pompom_host_t *dead = pompom_host_create_key(key, 32, port);
+    rng_restore(&saved);
+    int create_err = dead == NULL;
+
+    int hl = pompom_pkt_hello(&c, hello, sizeof(hello));
+    rng_break(&saved);
+    int accept_err = hl > 0 &&
+        pompom_pkt_accept(&s, hello, (size_t)hl, accept, sizeof(accept)) == POMPOM_ERR_RANDOM &&
+        !s.established;
+    rng_restore(&saved);
+
+    /* a handshake that hits the failure stops the host, and stays stopped */
+    int host_stops = 0, rotate_stops = 0;
+    pompom_host_t *h = pompom_host_create_key(key, 32, port);
+    pompom_client_t *cli = h ? pompom_client_start(key, 32, "127.0.0.1", port, 0) : NULL;
+    if (cli) {
+        usleep(20000);
+        rng_break(&saved);
+        int r = pompom_host_recv(h, &peer, buf, sizeof(buf), 100);
+        rng_restore(&saved);
+        host_stops = r == -1 && pompom_host_peer_count(h) == 0 &&
+                     pompom_host_recv(h, &peer, buf, sizeof(buf), 0) == -1;
+    }
+    pompom_client_destroy(cli);
+    pompom_host_destroy(h);
+
+    h = pompom_host_create_key(key, 32, port);
+    if (h) {
+        int before = pompom_host_recv(h, &peer, buf, sizeof(buf), 0) == 0;
+        rng_break(&saved);
+        pompom_host_rotate_cookie_secret(h);
+        rng_restore(&saved);
+        rotate_stops = before && pompom_host_recv(h, &peer, buf, sizeof(buf), 0) == -1;
+        pompom_host_destroy(h);
+    }
+
+    printf("    hello=%d create=%d accept=%d handshake-stops-host=%d rotation-stops-host=%d\n",
+           hello_err, create_err, accept_err, host_stops, rotate_stops);
+    return hello_err && create_err && accept_err && host_stops && rotate_stops;
+}
+
 int main(void) {
     pompom_accel_detect();
 
@@ -2322,6 +2394,9 @@ int main(void) {
         { "KEY32",  "KDF binds PSK/nonces/flags",      test_key32_kdf_binding },
         { "KEY32",  "flag strip / size mix refused",   test_key32_downgrade },
         { "KEY32",  "32-byte PSK over UDP",            test_key32_net },
+
+        /* Random source */
+        { "RNG",    "failure keys nothing, stops",     test_rng_failure },
 
         /* Congestion control */
         { "CC",     "delay signal stops rate growth",  test_cc_delay_signal },

@@ -7,6 +7,7 @@
 #include <windows.h>
 #include <bcrypt.h>
 #else
+#include <errno.h>
 #include <fcntl.h>
 #include <unistd.h>
 #endif
@@ -39,21 +40,36 @@ static uint32_t get32(const uint8_t *p) {
 /* ---- Nonce generation ---- */
 
 #ifdef _WIN32
-void pp_fill_random(uint8_t *buf, size_t len) {
-    BCryptGenRandom(NULL, buf, (ULONG)len, BCRYPT_USE_SYSTEM_PREFERRED_RNG);
+int pp_fill_random(uint8_t *buf, size_t len) {
+    if (BCryptGenRandom(NULL, buf, (ULONG)len, BCRYPT_USE_SYSTEM_PREFERRED_RNG) >= 0)
+        return 0;
+    memset(buf, 0, len);
+    return -1;
 }
 #elif defined(__SWITCH__)
 #include <switch.h>
-void pp_fill_random(uint8_t *buf, size_t len) {
-    randomGet(buf, len);
+int pp_fill_random(uint8_t *buf, size_t len) {
+    randomGet(buf, len);   /* cannot fail: libnx aborts instead */
+    return 0;
 }
 #else
-void pp_fill_random(uint8_t *buf, size_t len) {
-    int fd = open("/dev/urandom", O_RDONLY);
-    if (fd >= 0) {
-        read(fd, buf, len);
-        close(fd);
+int pp_fill_random(uint8_t *buf, size_t len) {
+    int flags = O_RDONLY;
+#ifdef O_CLOEXEC
+    flags |= O_CLOEXEC;
+#endif
+    int fd;
+    do fd = open("/dev/urandom", flags); while (fd < 0 && errno == EINTR);
+    size_t got = 0;
+    while (fd >= 0 && got < len) {
+        ssize_t n = read(fd, buf + got, len - got);
+        if (n > 0) got += (size_t)n;
+        else if (n == 0 || errno != EINTR) break;
     }
+    if (fd >= 0) close(fd);
+    if (got == len) return 0;
+    memset(buf, 0, len);
+    return -1;
 }
 #endif
 
@@ -263,8 +279,9 @@ int pompom_pkt_hello(pompom_session_t *sess,
     if (outsize < POMPOM_HDR_SIZE + POMPOM_HELLO_BODY)
         return -1;
 
-    pp_fill_random(sess->local_nonce, 4);
-    pp_fill_random(sess->local_ext, 12);
+    if (pp_fill_random(sess->local_nonce, 4) != 0 ||
+        pp_fill_random(sess->local_ext, 12) != 0)
+        return POMPOM_ERR_RANDOM;
     sess->hs_hello_flags = hs_flags(sess, 1) | POMPOM_HS_COOKIE;
 
     uint8_t *body = out + POMPOM_HDR_SIZE;
@@ -327,8 +344,9 @@ int pompom_pkt_accept(pompom_session_t *sess,
     if (k32) memcpy(sess->remote_ext, hello_pkt + POMPOM_HDR_SIZE + 4, 12);
 
     /* Generate server nonce */
-    pp_fill_random(sess->local_nonce, 4);
-    if (k32) pp_fill_random(sess->local_ext, 12);
+    if (pp_fill_random(sess->local_nonce, 4) != 0 ||
+        (k32 && pp_fill_random(sess->local_ext, 12) != 0))
+        return POMPOM_ERR_RANDOM;
 
     /* Side channel only if both ends want it */
     sess->side_on = sess->side_offer && (hf & POMPOM_HS_SIDE);
