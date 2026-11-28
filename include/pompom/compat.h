@@ -83,4 +83,14 @@
   }
 #endif
 
+/* Ask for room to receive a burst (best effort: the system may grant less).
+ * Datagram mode loses a whole message with any one fragment, and some default
+ * buffers are smaller than one burst. */
+#define PP_RCVBUF_BYTES (4 << 20)
+
+static inline void pp_grow_rcvbuf(pp_socket_t fd) {
+    int bytes = PP_RCVBUF_BYTES;
+    setsockopt(fd, SOL_SOCKET, SO_RCVBUF, (const char *)&bytes, sizeof(bytes));
+}
+
 #endif /* POMPOM_COMPAT_H */

@@ -51,6 +51,7 @@ pompom_client_t *pompom_client_start(const uint8_t *key, size_t key_len,
     pp_socket_t fd = socket(res->ai_family, res->ai_socktype, res->ai_protocol);
     if (fd == PP_INVALID_SOCKET) { freeaddrinfo(res); return NULL; }
     pp_no_inherit(fd);
+    pp_grow_rcvbuf(fd);
 
     /* "Connect" the UDP socket so we can use send/recv */
     if (connect(fd, res->ai_addr, (int)res->ai_addrlen) < 0) {

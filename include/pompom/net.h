@@ -47,7 +47,8 @@ pompom_host_t *pompom_host_create_key(const uint8_t *key, size_t key_len, uint16
  *   a local address       that interface only, e.g. "192.168.1.20" or
  *                         "fe80::1%en0"; names are not resolved
  * port 0 lets the system choose (see pompom_host_port). On Windows the port is
- * held exclusively; the socket is not inherited by launched programs.
+ * held exclusively; the socket is not inherited by launched programs, and asks
+ * for a large receive buffer (clients do too).
  * Returns NULL on bad key_len, an address that is not numeric or not ours, bind
  * failure or a failure of the OS random source.
  */

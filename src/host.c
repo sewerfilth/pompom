@@ -381,6 +381,7 @@ pompom_host_t *pompom_host_create_bind(const uint8_t *key, size_t key_len,
     h->fd = socket(res->ai_family, res->ai_socktype, res->ai_protocol);
     if (h->fd == PP_INVALID_SOCKET) goto fail;
     pp_no_inherit(h->fd);
+    pp_grow_rcvbuf(h->fd);
 #ifdef _WIN32
     {   /* no other socket may share or take over the port */
         BOOL on = 1;
