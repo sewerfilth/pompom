@@ -193,3 +193,7 @@ Messages:       ~3.8M msg/s (codec only, tagged)
 This project is licensed under the [GNU Affero General Public License v3.0](LICENSE),
 with a [licensing addendum](LICENSE-ADDENDUM.md) under which the copyright holder
 reserves the right to issue future versions under revised license terms.
+
+## Fuzzing
+
+`make ARCH=x86_64 fuzz` (clang, Linux) builds three libFuzzer harnesses with AddressSanitizer and UndefinedBehaviorSanitizer in `build/x86_64-fuzz/`: `fuzz_codec` (the packet codec), `fuzz_dgram` (fragments and acks) and `fuzz_net` (host and client over loopback sockets). The assembly is not instrumented, so the harnesses end their buffers at unmapped pages.

@@ -78,6 +78,11 @@ ifdef KEY32ONLY
   CFLAGS += -DPOMPOM_REQUIRE_KEY32
 endif
 
+# FUZZ=1: the instrumented build that `make fuzz` uses
+ifdef FUZZ
+  CFLAGS += -g -O1 -Wno-error -fno-sanitize-recover=all -fsanitize=fuzzer-no-link,address,undefined
+endif
+
 # Sources
 ASM_SRC := $(wildcard asm/$(ARCH)/*.$(ASM_EXT))
 C_SRC   := $(wildcard src/*.c)
@@ -100,7 +105,7 @@ CLIENT_BIN := $(BUILDDIR)/pompom_client
 # Stress / pentest
 STRESS_BIN := $(BUILDDIR)/pompom_stress
 
-.PHONY: all clean test stress examples key32only key32only-run
+.PHONY: all clean test stress examples key32only key32only-run fuzz fuzz-bins
 
 all: $(TARGET)
 
@@ -153,6 +158,18 @@ key32only-run: $(BUILDDIR)/pompom_key32only
 
 $(BUILDDIR)/pompom_key32only: test/key32only.c $(TARGET) | $(BUILDDIR)
 	$(CC) $(CFLAGS) -O2 -o $@ $< $(TARGET)
+
+# libFuzzer harnesses (clang, Linux). Then: ./build/<arch>-fuzz/fuzz_<name> <corpus dir>
+FUZZERS := codec dgram net
+fuzz:
+	$(MAKE) ARCH=$(ARCH) CC=clang BUILDDIR=build/$(ARCH)-fuzz FUZZ=1 fuzz-bins
+
+fuzz-bins: $(addprefix $(BUILDDIR)/fuzz_,$(FUZZERS))
+
+$(BUILDDIR)/fuzz_%: fuzz/%.c fuzz/guard.h $(TARGET) | $(BUILDDIR)
+	$(CC) $(CFLAGS) -fsanitize=fuzzer -o $@ $< $(TARGET)
+
+$(BUILDDIR)/fuzz_dgram: src/dgram.c
 
 # Header dependencies (struct layouts are shared across TUs — a stale object
 # built against an old header silently corrupts memory).
