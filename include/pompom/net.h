@@ -69,6 +69,20 @@ void pompom_host_set_max_peers(pompom_host_t *host, size_t max_peers);
 /* Drop peers silent for idle_ms (0 = never, the default). Swept during recv. */
 void pompom_host_set_idle_timeout(pompom_host_t *host, uint32_t idle_ms);
 
+/*
+ * For a socket that serves one link (or a few). A HELLO proves nothing about the
+ * key, so without this a stranger's handshakes can fill max_peers and shut the
+ * real peer out. With pending > 0:
+ *   - max_peers counts only CONFIRMED peers: those that have sent a packet whose
+ *     tag verified. Only they appear in peer_count, peers and broadcast;
+ *   - unconfirmed peers are limited to `pending`; the oldest makes room;
+ *   - a newly confirmed peer over max_peers replaces the longest silent one, so
+ *     a restarted program takes its link back at once.
+ * Use with 32-byte keys (or negotiated main tags) and POMPOM_COOKIE_ALWAYS. Call
+ * before the first receive. 0 = off (the default).
+ */
+void pompom_host_set_pending_limit(pompom_host_t *host, size_t pending);
+
 /* Accept the side channel from peers that handshake after this call. */
 void pompom_host_offer_side(pompom_host_t *host);
 

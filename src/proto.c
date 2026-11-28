@@ -228,6 +228,8 @@ void pompom_session_init(pompom_session_t *sess, const uint8_t key[8]) {
 }
 
 int pompom_session_init_key(pompom_session_t *sess, const uint8_t *key, size_t key_len) {
+    if (!POMPOM_KEY_LEN_OK(key_len))
+        return -1;
     if (key_len == 8) {
         pompom_session_init(sess, key);
         return 0;
@@ -276,7 +278,8 @@ static size_t accept_body(const pompom_session_t *sess) {
 
 int pompom_pkt_hello(pompom_session_t *sess,
                      uint8_t *out, size_t outsize) {
-    if (outsize < POMPOM_HDR_SIZE + POMPOM_HELLO_BODY)
+    if (!POMPOM_KEY_LEN_OK(sess->key_len) ||
+        outsize < POMPOM_HDR_SIZE + POMPOM_HELLO_BODY)
         return -1;
 
     if (pp_fill_random(sess->local_nonce, 4) != 0 ||
@@ -327,7 +330,8 @@ int pompom_pkt_accept(pompom_session_t *sess,
                       uint8_t *out, size_t outsize) {
     int    k32  = sess->key_len == 32;
     size_t body = accept_body(sess);
-    if (hello_len < POMPOM_HDR_SIZE + 4 || outsize < POMPOM_HDR_SIZE + body)
+    if (!POMPOM_KEY_LEN_OK(sess->key_len) ||
+        hello_len < POMPOM_HDR_SIZE + 4 || outsize < POMPOM_HDR_SIZE + body)
         return -1;
     if (get16(hello_pkt) != POMPOM_PROTO_MAGIC || hello_pkt[2] != POMPOM_PKT_HELLO)
         return -1;
@@ -388,7 +392,8 @@ int pompom_pkt_reaccept(const pompom_session_t *sess,
 int pompom_pkt_finish(pompom_session_t *sess,
                       const uint8_t *accept_pkt, size_t accept_len) {
     int k32 = sess->key_len == 32;
-    if (accept_len < POMPOM_HDR_SIZE + accept_body(sess))
+    if (!POMPOM_KEY_LEN_OK(sess->key_len) ||
+        accept_len < POMPOM_HDR_SIZE + accept_body(sess))
         return -1;
     if (get16(accept_pkt) != POMPOM_PROTO_MAGIC || accept_pkt[2] != POMPOM_PKT_ACCEPT)
         return -1;

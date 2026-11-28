@@ -73,6 +73,11 @@ ifndef TOOLCHAIN
   endif
 endif
 
+# KEY32ONLY=1 builds a library that refuses the 8-byte compatibility mode
+ifdef KEY32ONLY
+  CFLAGS += -DPOMPOM_REQUIRE_KEY32
+endif
+
 # Sources
 ASM_SRC := $(wildcard asm/$(ARCH)/*.$(ASM_EXT))
 C_SRC   := $(wildcard src/*.c)
@@ -95,7 +100,7 @@ CLIENT_BIN := $(BUILDDIR)/pompom_client
 # Stress / pentest
 STRESS_BIN := $(BUILDDIR)/pompom_stress
 
-.PHONY: all clean test stress examples
+.PHONY: all clean test stress examples key32only key32only-run
 
 all: $(TARGET)
 
@@ -138,6 +143,16 @@ $(BUILDDIR):
 
 clean:
 	rm -rf build/
+
+# The 32-byte-only build, in its own directory so the objects never mix
+key32only:
+	$(MAKE) ARCH=$(ARCH) BUILDDIR=build/$(ARCH)-key32 KEY32ONLY=1 key32only-run
+
+key32only-run: $(BUILDDIR)/pompom_key32only
+	./$<
+
+$(BUILDDIR)/pompom_key32only: test/key32only.c $(TARGET) | $(BUILDDIR)
+	$(CC) $(CFLAGS) -O2 -o $@ $< $(TARGET)
 
 # Header dependencies (struct layouts are shared across TUs — a stale object
 # built against an old header silently corrupts memory).

@@ -32,6 +32,8 @@ int st = pompom_client_handshake_poll(c, 0);   // POMPOM_CONNECT_PENDING / _ESTA
 
 `pompom_host_create` and `pompom_host_create_key` listen on **every** network interface. `pompom_host_create_bind` (and `pompom_dgram_host_bind`) listens on one numeric address: `NULL` means loopback (`127.0.0.1`); a local-network address is used only when you pass it. Port 0 lets the system choose, and `pompom_host_port` reports it.
 
+A socket that serves one link should also call `pompom_host_set_pending_limit`, so that handshakes from someone without the key cannot fill `max_peers`, and build with `KEY32ONLY=1` (`-DPOMPOM_REQUIRE_KEY32`) if the 8-byte mode must be impossible.
+
 If the OS random source fails, nothing is keyed: `pompom_pkt_hello` and `pompom_pkt_accept` return `POMPOM_ERR_RANDOM`, creating a host or client returns `NULL`, and a running host returns -1 from then on.
 
 ## Building

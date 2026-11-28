@@ -33,7 +33,7 @@ static void send_hello(pompom_client_t *c, uint64_t now) {
 
 pompom_client_t *pompom_client_start(const uint8_t *key, size_t key_len,
                                      const char *host, uint16_t port, uint32_t flags) {
-    if (!key || (key_len != 8 && key_len != 32) || !host)
+    if (!key || !POMPOM_KEY_LEN_OK(key_len) || !host)
         return NULL;
     pp_net_init();
 

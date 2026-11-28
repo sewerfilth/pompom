@@ -2406,6 +2406,85 @@ static int test_bind_address(void) {
     return loop && cloexec && local && off_lan && on_lan && not_loop && v6 && refused;
 }
 
+/* ================================================================
+ * One socket per link: strangers cannot hold the slot
+ * ================================================================ */
+
+/* Handshake a client against h in this process; NULL if it never establishes. */
+static pompom_client_t *link_dial(pompom_host_t *h, const uint8_t *key, uint16_t port) {
+    pompom_client_t *c = pompom_client_start(key, 32, "127.0.0.1", port, 0);
+    uint8_t buf[64];
+    uint32_t peer;
+    for (int i = 0; c && i < 200; i++) {
+        pompom_host_recv(h, &peer, buf, sizeof(buf), 2);
+        if (pompom_client_handshake_poll(c, 2) == POMPOM_CONNECT_ESTABLISHED) return c;
+    }
+    pompom_client_destroy(c);
+    return NULL;
+}
+
+static int link_says(pompom_host_t *h, pompom_client_t *c) {
+    uint8_t buf[64];
+    uint32_t peer;
+    if (!c || pompom_client_send(c, (const uint8_t *)"req", 3) != 0) return 0;
+    return pompom_host_recv(h, &peer, buf, sizeof(buf), 100) == 3;
+}
+
+static int test_one_link_socket(void) {
+    uint8_t wrong[32] = {0x55};
+    pompom_client_t *c[8] = {0};
+    int ok = 1;
+
+    /* control: with max_peers alone the first stranger takes the only slot */
+    pompom_host_t *h = pompom_host_create_bind(k32a, 32, NULL, 0);
+    if (!h) return 0;
+    pompom_host_set_max_peers(h, 1);
+    c[0] = link_dial(h, wrong, pompom_host_port(h));
+    c[1] = pompom_client_start(k32a, 32, "127.0.0.1", pompom_host_port(h), 0);
+    int shut_out = c[0] && c[1] && !link_says(h, c[1]) && pompom_host_peer_count(h) == 1;
+    pompom_client_destroy(c[0]); pompom_client_destroy(c[1]);
+    pompom_host_destroy(h);
+
+    h = pompom_host_create_bind(k32a, 32, NULL, 0);
+    if (!h) return 0;
+    uint16_t port = pompom_host_port(h);
+    pompom_host_set_max_peers(h, 1);
+    pompom_host_set_pending_limit(h, 3);
+    pompom_host_set_cookie_mode(h, POMPOM_COOKIE_ALWAYS);
+
+    for (int i = 0; i < 6; i++) {      /* strangers: handshake, then talk */
+        pompom_client_t *s = link_dial(h, wrong, port);
+        ok &= s != NULL && !link_says(h, s) && pompom_host_peer_count(h) == 0;
+        c[i] = s;
+    }
+    for (int i = 0; i < 6; i++) pompom_client_destroy(c[i]);
+    pompom_client_t *first = link_dial(h, k32a, port);
+    int served = link_says(h, first) && pompom_host_peer_count(h) == 1;
+
+    int kept = 1;
+    for (int i = 0; i < 6; i++) c[i] = link_dial(h, wrong, port);
+    kept = link_says(h, first) && pompom_host_peer_count(h) == 1;
+    for (int i = 0; i < 6; i++) pompom_client_destroy(c[i]);
+
+    /* the program restarts: the new session takes the link, the old one ends */
+    pompom_client_t *second = link_dial(h, k32a, port);
+    int idle_ok = link_says(h, first);           /* handshake alone replaces nothing */
+    int replaced = link_says(h, second) && !link_says(h, first) &&
+                   pompom_host_peer_count(h) == 1;
+    pompom_client_destroy(second);
+    uint8_t buf[64];
+    uint32_t peer;
+    pompom_host_recv(h, &peer, buf, sizeof(buf), 50);
+    int closed = pompom_host_peer_count(h) == 0;
+    pompom_client_destroy(first);
+    pompom_host_destroy(h);
+
+    printf("    control-shut-out=%d strangers=%d served=%d kept=%d pending-harmless=%d "
+           "restart-replaces=%d close=%d\n",
+           shut_out, ok, served, kept, idle_ok, replaced, closed);
+    return shut_out && ok && served && kept && idle_ok && replaced && closed;
+}
+
 int main(void) {
     pompom_accel_detect();
 
@@ -2478,6 +2557,9 @@ int main(void) {
 
         /* Bind address */
         { "BIND",   "loopback default, LAN on request", test_bind_address },
+
+        /* One socket per link */
+        { "LINK",   "stranger cannot hold the slot",   test_one_link_socket },
 
         /* Random source */
         { "RNG",    "failure keys nothing, stops",     test_rng_failure },

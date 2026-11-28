@@ -22,6 +22,17 @@
 #define POMPOM_PKT_COOKIE   0x05     /* stateless HELLO cookie (cleartext) */
 
 /*
+ * Build with -DPOMPOM_REQUIRE_KEY32 to refuse the 8-byte compatibility mode:
+ * session_init_key, host and client creation reject an 8-byte key, and a session
+ * made with pompom_session_init cannot handshake.
+ */
+#ifdef POMPOM_REQUIRE_KEY32
+  #define POMPOM_KEY_LEN_OK(n) ((n) == 32)
+#else
+  #define POMPOM_KEY_LEN_OK(n) ((n) == 8 || (n) == 32)
+#endif
+
+/*
  * Returned by pompom_pkt_hello and pompom_pkt_accept when the OS random source
  * fails. No packet is written and the session is not established. Hosts and
  * clients built on this codec stop: see pompom_host_recv and

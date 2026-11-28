@@ -24,6 +24,7 @@ typedef struct {
     pompom_session_t        session;
     uint32_t                id;
     uint64_t                last_seen_ms;
+    uint8_t                 confirmed;   /* sent a packet whose tag verified */
 } peer_t;
 
 struct pompom_host {
@@ -35,6 +36,8 @@ struct pompom_host {
     uint32_t    next_id;
     int         peer_count;
     size_t      max_peers;   /* 0 = unlimited */
+    size_t      pending_max; /* 0 = off; see pompom_host_set_pending_limit */
+    size_t      confirmed_count;
     uint32_t    idle_ms;     /* 0 = never expire */
     uint64_t    last_sweep_ms;
     uint8_t     side_offer;
@@ -215,11 +218,46 @@ static peer_t *find_peer_by_id(const pompom_host_t *h, uint32_t id) {
     return pp_map_get(&h->by_id, pp_hash64(id), id_eq, &id);
 }
 
+static void remove_peer(pompom_host_t *h, peer_t *p);
+
+/* 1 if p counts as a connected peer (with a pending limit: once confirmed). */
+static int peer_visible(const pompom_host_t *h, const peer_t *p) {
+    return !h->pending_max || p->confirmed;
+}
+
+/* The oldest unconfirmed peer, or the longest silent confirmed one. */
+static peer_t *stalest_peer(const pompom_host_t *h, int confirmed) {
+    peer_t *best = NULL;
+    for (size_t i = 0; i < h->by_id.cap; i++) {
+        peer_t *p = h->by_id.slots[i].val;
+        if (!p || p->confirmed != confirmed) continue;
+        if (!best || (confirmed ? p->last_seen_ms < best->last_seen_ms : p->id < best->id))
+            best = p;
+    }
+    return best;
+}
+
+/* p proved it holds the key. Over max_peers, it replaces the stalest peer. */
+static void confirm_peer(pompom_host_t *h, peer_t *p) {
+    if (h->max_peers && h->confirmed_count >= h->max_peers) {
+        peer_t *old = stalest_peer(h, 1);
+        if (old) remove_peer(h, old);
+    }
+    p->confirmed = 1;
+    h->confirmed_count++;
+}
+
 static peer_t *alloc_peer(pompom_host_t *h,
                            const struct sockaddr_storage *addr,
                            socklen_t addr_len) {
-    if (h->max_peers && (size_t)h->peer_count >= h->max_peers)
+    if (h->pending_max) {
+        if ((size_t)h->peer_count - h->confirmed_count >= h->pending_max) {
+            peer_t *old = stalest_peer(h, 0);
+            if (old) remove_peer(h, old);
+        }
+    } else if (h->max_peers && (size_t)h->peer_count >= h->max_peers) {
         return NULL;
+    }
 
     peer_t *p = calloc(1, sizeof(*p));
     if (!p) return NULL;
@@ -246,6 +284,7 @@ static peer_t *alloc_peer(pompom_host_t *h,
 static void remove_peer(pompom_host_t *h, peer_t *p) {
     pp_map_del(&h->by_id, pp_hash64(p->id), p);
     pp_map_del(&h->by_addr, p->addr_hash, p);
+    if (p->confirmed) h->confirmed_count--;
     memset(p, 0, sizeof(*p));
     free(p);
     h->peer_count--;
@@ -275,7 +314,7 @@ pompom_host_t *pompom_host_create(const uint8_t key[8], uint16_t port) {
 
 /* A host with its secrets but no socket yet. */
 static pompom_host_t *host_new(const uint8_t *key, size_t key_len) {
-    if (!key || (key_len != 8 && key_len != 32)) return NULL;
+    if (!key || !POMPOM_KEY_LEN_OK(key_len)) return NULL;
     pp_net_init();
 
     pompom_host_t *h = calloc(1, sizeof(*h));
@@ -394,6 +433,7 @@ intptr_t pompom_host_socket(const pompom_host_t *h) { return (intptr_t)h->fd; }
 
 void pompom_host_set_max_peers(pompom_host_t *h, size_t max_peers) { h->max_peers = max_peers; }
 void pompom_host_set_idle_timeout(pompom_host_t *h, uint32_t idle_ms) { h->idle_ms = idle_ms; }
+void pompom_host_set_pending_limit(pompom_host_t *h, size_t pending) { h->pending_max = pending; }
 void pompom_host_offer_side(pompom_host_t *h) { h->side_offer = 1; }
 void pompom_host_set_cookie_mode(pompom_host_t *h, int mode) { h->cookie_mode = mode; }
 void pompom_host_rotate_cookie_secret(pompom_host_t *h) { cookie_rotate(h, pp_now_ms()); }
@@ -493,12 +533,21 @@ int pompom_host_recv_ex(pompom_host_t *h, uint32_t *peer_id,
                                &pkt_type, plain, &outlen) != 0)
             continue;   /* bad packet, drop */
 
+        if (h->pending_max) {
+            /* only a packet whose tag verified counts: cleartext handshake
+             * types and untagged main packets prove nothing */
+            if (pkt_type == POMPOM_PKT_ACCEPT || pkt_type == POMPOM_PKT_COOKIE ||
+                (!p->session.mac_on && !pompom_pkt_is_side(raw, (size_t)n)))
+                continue;
+        }
+
         p->last_seen_ms = pp_now_ms();
 
         if (pkt_type == POMPOM_PKT_CLOSE) {
             remove_peer(h, p);
             continue;
         }
+        if (h->pending_max && !p->confirmed) confirm_peer(h, p);
 
         if (pkt_type == POMPOM_PKT_DATA) {
             size_t copy = outlen < bufsize ? outlen : bufsize;
@@ -551,7 +600,7 @@ int pompom_host_broadcast(pompom_host_t *h,
     int err = 0;
     for (size_t i = 0; i < h->by_id.cap; i++) {
         peer_t *p = h->by_id.slots[i].val;
-        if (!p) continue;
+        if (!p || !peer_visible(h, p)) continue;
         if (pompom_host_send(h, p->id, data, len) < 0)
             err = -1;
     }
@@ -571,14 +620,14 @@ void pompom_host_kick(pompom_host_t *h, uint32_t peer_id) {
 }
 
 int pompom_host_peer_count(const pompom_host_t *h) {
-    return h->peer_count;
+    return h->pending_max ? (int)h->confirmed_count : h->peer_count;
 }
 
 size_t pompom_host_peers(const pompom_host_t *h, uint32_t *ids, size_t max) {
     size_t n = 0;
     for (size_t i = 0; i < h->by_id.cap && n < max; i++) {
         const peer_t *p = h->by_id.slots[i].val;
-        if (p) ids[n++] = p->id;
+        if (p && peer_visible(h, p)) ids[n++] = p->id;
     }
     return n;
 }
