@@ -43,6 +43,16 @@ static size_t next_packet(feed_t *f, unsigned op, pompom_session_t *s,
     const uint8_t *p = feed_bytes(f, feed_u16(f) % (POMPOM_MAX_PACKET + 1), &n);
     if (op % 4 >= 2 && s->established) {
         size_t len = n > POMPOM_MAX_PAYLOAD ? POMPOM_MAX_PAYLOAD : n;
+        uint8_t frag[POMPOM_MAX_PAYLOAD];
+        if (op % 4 == 2 && (op & 0x40) && len >= 4) {   /* a well-formed fragment header */
+            size_t body = len - 3 > POMPOM_MAX_PAYLOAD - 10 ? POMPOM_MAX_PAYLOAD - 10 : len - 3;
+            memset(frag, 0, 10);
+            frag[0] = 1; frag[1] = p[0] % 4; frag[5] = p[0] >> 4;
+            frag[7] = p[1] % 3; frag[9] = p[2] % 3;
+            memcpy(frag + 10, p + 3, body);
+            p = frag;
+            len = body + 10;
+        }
         int pl = (op % 4 == 2)
             ? pompom_pkt_encode_side(s, (op & 4) ? POMPOM_PKT_PING : POMPOM_PKT_DATA,
                                      p, len, pkt, POMPOM_MAX_PACKET, NULL)
