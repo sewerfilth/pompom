@@ -97,6 +97,11 @@ pompom_dgram_t *pompom_dgram_host(const uint8_t key[8], uint16_t port,
 /* 8- or 32-byte PSK (32 recommended; see pompom_host_create_key). */
 pompom_dgram_t *pompom_dgram_host_key(const uint8_t *key, size_t key_len, uint16_t port,
                                       const pompom_dgram_config_t *cfg);
+/* As pompom_dgram_host_key, listening on one address only (NULL = loopback);
+ * see pompom_host_create_bind. */
+pompom_dgram_t *pompom_dgram_host_bind(const uint8_t *key, size_t key_len,
+                                       const char *bind_addr, uint16_t port,
+                                       const pompom_dgram_config_t *cfg);
 pompom_dgram_t *pompom_dgram_connect(const uint8_t key[8], const char *host,
                                      uint16_t port, const pompom_dgram_config_t *cfg);
 void pompom_dgram_destroy(pompom_dgram_t *d);

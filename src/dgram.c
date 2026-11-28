@@ -216,17 +216,28 @@ pompom_dgram_t *pompom_dgram_host(const uint8_t key[8], uint16_t port,
     return pompom_dgram_host_key(key, 8, port, cfg);
 }
 
-pompom_dgram_t *pompom_dgram_host_key(const uint8_t *key, size_t key_len, uint16_t port,
-                                      const pompom_dgram_config_t *cfg) {
+/* Datagram mode over a host; takes the host (NULL passes through as failure). */
+static pompom_dgram_t *dgram_serve(pompom_host_t *host, const pompom_dgram_config_t *cfg) {
+    if (!host) return NULL;
     pompom_dgram_t *d = dgram_new(cfg);
-    if (!d) return NULL;
-    d->host = pompom_host_create_key(key, key_len, port);
-    if (!d->host) { free(d); return NULL; }
+    if (!d) { pompom_host_destroy(host); return NULL; }
+    d->host = host;
     pompom_host_offer_side(d->host);
     pompom_host_set_max_peers(d->host, d->cfg.max_peers);
     pompom_host_set_idle_timeout(d->host, d->cfg.idle_timeout_ms);
     pompom_host_set_sim_loss(d->host, d->cfg.sim_loss_ppm);
     return d;
+}
+
+pompom_dgram_t *pompom_dgram_host_key(const uint8_t *key, size_t key_len, uint16_t port,
+                                      const pompom_dgram_config_t *cfg) {
+    return dgram_serve(pompom_host_create_key(key, key_len, port), cfg);
+}
+
+pompom_dgram_t *pompom_dgram_host_bind(const uint8_t *key, size_t key_len,
+                                       const char *bind_addr, uint16_t port,
+                                       const pompom_dgram_config_t *cfg) {
+    return dgram_serve(pompom_host_create_bind(key, key_len, bind_addr, port), cfg);
 }
 
 pompom_dgram_t *pompom_dgram_connect_start(const uint8_t *key, size_t key_len, const char *host,

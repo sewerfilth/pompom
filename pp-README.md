@@ -28,6 +28,12 @@ pompom_client_t *c = pompom_client_start(key, 32, "127.0.0.1", 9900, POMPOM_CLIE
 int st = pompom_client_handshake_poll(c, 0);   // POMPOM_CONNECT_PENDING / _ESTABLISHED / _FAILED
 ```
 
+### Which interfaces a host listens on
+
+`pompom_host_create` and `pompom_host_create_key` listen on **every** network interface. `pompom_host_create_bind` (and `pompom_dgram_host_bind`) listens on one numeric address: `NULL` means loopback (`127.0.0.1`); a local-network address is used only when you pass it. Port 0 lets the system choose, and `pompom_host_port` reports it.
+
+If the OS random source fails, nothing is keyed: `pompom_pkt_hello` and `pompom_pkt_accept` return `POMPOM_ERR_RANDOM`, creating a host or client returns `NULL`, and a running host returns -1 from then on.
+
 ## Building
 
 Requires: C compiler (gcc/clang), assembler (as/nasm), Make.

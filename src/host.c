@@ -5,6 +5,7 @@
 #include "ptime.h"
 #include "prand.h"
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -272,7 +273,8 @@ pompom_host_t *pompom_host_create(const uint8_t key[8], uint16_t port) {
     return pompom_host_create_key(key, 8, port);
 }
 
-pompom_host_t *pompom_host_create_key(const uint8_t *key, size_t key_len, uint16_t port) {
+/* A host with its secrets but no socket yet. */
+static pompom_host_t *host_new(const uint8_t *key, size_t key_len) {
     if (!key || (key_len != 8 && key_len != 32)) return NULL;
     pp_net_init();
 
@@ -283,6 +285,13 @@ pompom_host_t *pompom_host_create_key(const uint8_t *key, size_t key_len, uint16
     h->cookie_mode = POMPOM_COOKIE_LOAD;
     if (cookie_secret_new(&h->ck[0], 1) != 0) { free(h); return NULL; }
     h->ck_rotated_ms = h->load_win_ms = pp_now_ms();
+    h->fd = PP_INVALID_SOCKET;
+    return h;
+}
+
+pompom_host_t *pompom_host_create_key(const uint8_t *key, size_t key_len, uint16_t port) {
+    pompom_host_t *h = host_new(key, key_len);
+    if (!h) return NULL;
 
     h->fd = socket(AF_INET6, SOCK_DGRAM, 0);
     if (h->fd == PP_INVALID_SOCKET) {
@@ -312,6 +321,61 @@ pompom_host_t *pompom_host_create_key(const uint8_t *key, size_t key_len, uint16
     }
 
     return h;
+}
+
+pompom_host_t *pompom_host_create_bind(const uint8_t *key, size_t key_len,
+                                       const char *bind_addr, uint16_t port) {
+    pompom_host_t *h = host_new(key, key_len);
+    if (!h) return NULL;
+
+    char port_str[8];
+    snprintf(port_str, sizeof(port_str), "%u", port);
+    struct addrinfo hints, *res = NULL;
+    memset(&hints, 0, sizeof(hints));
+    hints.ai_family   = AF_UNSPEC;
+    hints.ai_socktype = SOCK_DGRAM;
+    hints.ai_flags    = AI_NUMERICHOST;   /* an address, never a name to look up */
+    if (bind_addr && !*bind_addr) goto fail;
+    if (getaddrinfo(bind_addr ? bind_addr : "127.0.0.1", port_str, &hints, &res) != 0)
+        goto fail;
+
+    h->fd = socket(res->ai_family, res->ai_socktype, res->ai_protocol);
+    if (h->fd == PP_INVALID_SOCKET) goto fail;
+    pp_no_inherit(h->fd);
+#ifdef _WIN32
+    {   /* no other socket may share or take over the port */
+        BOOL on = 1;
+        if (setsockopt(h->fd, SOL_SOCKET, SO_EXCLUSIVEADDRUSE,
+                       (const char *)&on, sizeof(on)) != 0)
+            goto fail;
+    }
+#endif
+    if (res->ai_family == AF_INET6 &&
+        IN6_IS_ADDR_UNSPECIFIED(&((struct sockaddr_in6 *)res->ai_addr)->sin6_addr)) {
+        int off = 0;   /* "::" serves IPv4 too, as pompom_host_create_key does */
+        setsockopt(h->fd, IPPROTO_IPV6, IPV6_V6ONLY, (const char *)&off, sizeof(off));
+    }
+    if (bind(h->fd, res->ai_addr, (int)res->ai_addrlen) < 0) goto fail;
+    freeaddrinfo(res);
+    return h;
+
+fail:
+    if (res) freeaddrinfo(res);
+    if (h->fd != PP_INVALID_SOCKET) pp_close_socket(h->fd);
+    memset(h, 0, sizeof(*h));
+    free(h);
+    return NULL;
+}
+
+uint16_t pompom_host_port(const pompom_host_t *h) {
+    struct sockaddr_storage addr;
+    socklen_t len = sizeof(addr);
+    if (getsockname(h->fd, (struct sockaddr *)&addr, &len) != 0) return 0;
+    if (addr.ss_family == AF_INET)
+        return ntohs(((const struct sockaddr_in *)&addr)->sin_port);
+    if (addr.ss_family == AF_INET6)
+        return ntohs(((const struct sockaddr_in6 *)&addr)->sin6_port);
+    return 0;
 }
 
 void pompom_host_destroy(pompom_host_t *h) {

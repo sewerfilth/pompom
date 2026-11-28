@@ -39,6 +39,24 @@ pompom_host_t *pompom_host_create(const uint8_t key[8], uint16_t port);
  */
 pompom_host_t *pompom_host_create_key(const uint8_t *key, size_t key_len, uint16_t port);
 
+/*
+ * pompom_host_create and pompom_host_create_key listen on EVERY network
+ * interface. This one listens on a single numeric address:
+ *   bind_addr NULL        loopback, 127.0.0.1 (use this unless asked otherwise)
+ *   "::1"                 IPv6 loopback
+ *   a local address       that interface only, e.g. "192.168.1.20" or
+ *                         "fe80::1%en0"; names are not resolved
+ * port 0 lets the system choose (see pompom_host_port). On Windows the port is
+ * held exclusively; the socket is not inherited by launched programs.
+ * Returns NULL on bad key_len, an address that is not numeric or not ours, bind
+ * failure or a failure of the OS random source.
+ */
+pompom_host_t *pompom_host_create_bind(const uint8_t *key, size_t key_len,
+                                       const char *bind_addr, uint16_t port);
+
+/* The UDP port the host listens on (0 if it cannot be read). */
+uint16_t pompom_host_port(const pompom_host_t *host);
+
 /* Destroy host, close socket, free all peers. */
 void pompom_host_destroy(pompom_host_t *host);
 

@@ -22,6 +22,9 @@
       if (!inited) { WSADATA w; WSAStartup(MAKEWORD(2,2), &w); inited = 1; }
   }
   static inline void pp_net_cleanup(void) { WSACleanup(); }
+  static inline void pp_no_inherit(pp_socket_t fd) {
+      SetHandleInformation((HANDLE)fd, HANDLE_FLAG_INHERIT, 0);
+  }
 
 #elif defined(__SWITCH__)
   /* Nintendo Switch: libnx provides BSD sockets via bsd:u service.
@@ -48,6 +51,7 @@
       if (!inited) { socketInitializeDefault(); inited = 1; }
   }
   static inline void pp_net_cleanup(void) { socketExit(); }
+  static inline void pp_no_inherit(pp_socket_t fd) { (void)fd; }
 
 #else
   /* POSIX (Linux, macOS, etc.) */
@@ -69,6 +73,14 @@
 
   static inline void pp_net_init(void) {}
   static inline void pp_net_cleanup(void) {}
+  /* Close the socket in programs this process launches. */
+  static inline void pp_no_inherit(pp_socket_t fd) {
+  #ifdef FD_CLOEXEC
+      fcntl(fd, F_SETFD, FD_CLOEXEC);
+  #else
+      (void)fd;
+  #endif
+  }
 #endif
 
 #endif /* POMPOM_COMPAT_H */

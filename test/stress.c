@@ -21,6 +21,9 @@
 #include <sys/resource.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
+#include <fcntl.h>
+#include <ifaddrs.h>
+#include <net/if.h>
 
 #ifdef __APPLE__
 #include <mach/mach_time.h>
@@ -2325,6 +2328,84 @@ static int test_rng_failure(void) {
     return hello_err && create_err && accept_err && host_stops && rotate_stops;
 }
 
+/* ================================================================
+ * Selectable bind address
+ * ================================================================ */
+
+/* 1 if a client reaching `to` completes a handshake and a datagram arrives. */
+static int bind_reaches(pompom_dgram_t *d, const char *to, uint16_t port) {
+    pompom_dgram_t *cd = pompom_dgram_connect_start(k32a, 32, to, port, NULL);
+    if (!cd) return 0;
+    uint8_t buf[64];
+    pompom_dgram_msg_t m;
+    int ok = 0, sent = 0;
+    for (int i = 0; i < 60 && !ok; i++) {
+        if (!sent && pompom_dgram_connect_poll(cd, 0) == POMPOM_CONNECT_ESTABLISHED)
+            sent = pompom_dgram_send(cd, 0, POMPOM_DG_CRITICAL, (const uint8_t *)"hi", 2) == 0;
+        pompom_dgram_service(cd);
+        ok = pompom_dgram_recv(d, &m, buf, sizeof(buf), 10) == 2;
+    }
+    pompom_dgram_destroy(cd);
+    return ok;
+}
+
+/* The first non-loopback IPv4 address of this machine ("" if none). */
+static void lan_address(char out[INET_ADDRSTRLEN]) {
+    struct ifaddrs *all = NULL;
+    out[0] = 0;
+    if (getifaddrs(&all) != 0) return;
+    for (struct ifaddrs *i = all; i; i = i->ifa_next) {
+        if (!i->ifa_addr || i->ifa_addr->sa_family != AF_INET) continue;
+        if ((i->ifa_flags & IFF_LOOPBACK) || !(i->ifa_flags & IFF_UP)) continue;
+        inet_ntop(AF_INET, &((struct sockaddr_in *)i->ifa_addr)->sin_addr, out, INET_ADDRSTRLEN);
+        break;
+    }
+    freeifaddrs(all);
+}
+
+static int test_bind_address(void) {
+    char lan[INET_ADDRSTRLEN];
+    lan_address(lan);
+
+    /* default: loopback only, on a port the system picked */
+    pompom_dgram_t *d = pompom_dgram_host_bind(k32a, 32, NULL, 0, NULL);
+    if (!d) return 0;
+    pompom_host_t *h = pompom_dgram_host_handle(d);
+    uint16_t port = pompom_host_port(h);
+    struct sockaddr_in a;
+    socklen_t al = sizeof(a);
+    int loop = getsockname((int)pompom_host_socket(h), (struct sockaddr *)&a, &al) == 0 &&
+               a.sin_family == AF_INET && a.sin_addr.s_addr == htonl(INADDR_LOOPBACK);
+    int cloexec = (fcntl((int)pompom_host_socket(h), F_GETFD) & FD_CLOEXEC) != 0;
+    int local = port != 0 && bind_reaches(d, "127.0.0.1", port);
+    int off_lan = !lan[0] || !bind_reaches(d, lan, port);
+    pompom_dgram_destroy(d);
+
+    /* asked for: the LAN address, and then not loopback */
+    int on_lan = 1, not_loop = 1;
+    if (lan[0]) {
+        d = pompom_dgram_host_bind(k32a, 32, lan, 0, NULL);
+        port = d ? pompom_host_port(pompom_dgram_host_handle(d)) : 0;
+        on_lan = d && bind_reaches(d, lan, port);
+        not_loop = d && !bind_reaches(d, "127.0.0.1", port);
+        pompom_dgram_destroy(d);
+    }
+
+    int v6 = 1;   /* only where the machine has ::1 */
+    d = pompom_dgram_host_bind(k32a, 32, "::1", 0, NULL);
+    if (d) v6 = bind_reaches(d, "::1", pompom_host_port(pompom_dgram_host_handle(d)));
+    pompom_dgram_destroy(d);
+
+    int refused = !pompom_host_create_bind(k32a, 32, "localhost", 0) &&
+                  !pompom_host_create_bind(k32a, 32, "", 0) &&
+                  !pompom_host_create_bind(k32a, 32, "203.0.113.9", 0);
+
+    printf("    loopback=%d cloexec=%d reach=%d unreachable-on-lan=%d | lan %s reach=%d "
+           "not-on-loopback=%d | ::1=%d refused=%d\n",
+           loop, cloexec, local, off_lan, lan[0] ? lan : "(none)", on_lan, not_loop, v6, refused);
+    return loop && cloexec && local && off_lan && on_lan && not_loop && v6 && refused;
+}
+
 int main(void) {
     pompom_accel_detect();
 
@@ -2394,6 +2475,9 @@ int main(void) {
         { "KEY32",  "KDF binds PSK/nonces/flags",      test_key32_kdf_binding },
         { "KEY32",  "flag strip / size mix refused",   test_key32_downgrade },
         { "KEY32",  "32-byte PSK over UDP",            test_key32_net },
+
+        /* Bind address */
+        { "BIND",   "loopback default, LAN on request", test_bind_address },
 
         /* Random source */
         { "RNG",    "failure keys nothing, stops",     test_rng_failure },
