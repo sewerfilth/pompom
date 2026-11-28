@@ -359,6 +359,7 @@ pompom_host_t *pompom_host_create_key(const uint8_t *key, size_t key_len, uint16
         }
     }
 
+    pp_never_block(h->fd);
     return h;
 }
 
@@ -382,6 +383,7 @@ pompom_host_t *pompom_host_create_bind(const uint8_t *key, size_t key_len,
     if (h->fd == PP_INVALID_SOCKET) goto fail;
     pp_no_inherit(h->fd);
     pp_grow_rcvbuf(h->fd);
+    pp_never_block(h->fd);
 #ifdef _WIN32
     {   /* no other socket may share or take over the port */
         BOOL on = 1;
@@ -469,7 +471,11 @@ int pompom_host_recv_ex(pompom_host_t *h, uint32_t *peer_id,
         socklen_t fromlen = sizeof(from);
         ssize_t n = recvfrom(h->fd, (char *)raw, sizeof(raw), 0,
                               (struct sockaddr *)&from, &fromlen);
-        if (n < (ssize_t)POMPOM_HDR_SIZE) continue;
+        if (n < (ssize_t)POMPOM_HDR_SIZE) {
+            if (n < 0) pp_recv_failed();
+            if (n < 0 && pp_remaining_ms(deadline) == 0) return 0;
+            continue;
+        }
 
         /* Look up peer */
         peer_t *p = find_peer_by_addr(h, &from, fromlen);

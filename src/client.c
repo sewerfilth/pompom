@@ -52,6 +52,7 @@ pompom_client_t *pompom_client_start(const uint8_t *key, size_t key_len,
     if (fd == PP_INVALID_SOCKET) { freeaddrinfo(res); return NULL; }
     pp_no_inherit(fd);
     pp_grow_rcvbuf(fd);
+    pp_never_block(fd);
 
     /* "Connect" the UDP socket so we can use send/recv */
     if (connect(fd, res->ai_addr, (int)res->ai_addrlen) < 0) {
@@ -96,6 +97,7 @@ int pompom_client_handshake_poll(pompom_client_t *c, int timeout_ms) {
             /* Anything but a valid ACCEPT (ICMP-refused errors before the host
              * is up, strays) is ignored; the HELLO timer keeps running. */
             ssize_t n = recv(c->fd, (char *)raw, sizeof(raw), 0);
+            if (n < 0) pp_recv_failed();
             if (n >= (ssize_t)(POMPOM_HDR_SIZE + 4) && raw[2] == POMPOM_PKT_ACCEPT &&
                 pompom_pkt_finish(&c->session, raw, (size_t)n) == 0) {
                 c->state = POMPOM_CONNECT_ESTABLISHED;
@@ -211,7 +213,11 @@ int pompom_client_recv_ex(pompom_client_t *c,
         if (ready == 0) return 0;
 
         ssize_t n = recv(c->fd, (char *)raw, sizeof(raw), 0);
-        if (n < (ssize_t)POMPOM_HDR_SIZE) continue;
+        if (n < (ssize_t)POMPOM_HDR_SIZE) {
+            if (n < 0) pp_recv_failed();
+            if (n < 0 && pp_remaining_ms(deadline) == 0) return 0;
+            continue;
+        }
 
         uint8_t pkt_type;
         size_t  outlen = 0;

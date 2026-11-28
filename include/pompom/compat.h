@@ -25,6 +25,14 @@
   static inline void pp_no_inherit(pp_socket_t fd) {
       SetHandleInformation((HANDLE)fd, HANDLE_FLAG_INHERIT, 0);
   }
+  /* WSAPoll can report a socket ready with only an error pending (a send to a
+   * port nobody holds), and a blocking recv then waits for ever. So receives
+   * must not block, and a failed one yields instead of spinning. */
+  static inline void pp_never_block(pp_socket_t fd) {
+      u_long on = 1;
+      ioctlsocket(fd, FIONBIO, &on);
+  }
+  static inline void pp_recv_failed(void) { Sleep(1); }
 
 #elif defined(__SWITCH__)
   /* Nintendo Switch: libnx provides BSD sockets via bsd:u service.
@@ -52,6 +60,8 @@
   }
   static inline void pp_net_cleanup(void) { socketExit(); }
   static inline void pp_no_inherit(pp_socket_t fd) { (void)fd; }
+  static inline void pp_never_block(pp_socket_t fd) { (void)fd; }
+  static inline void pp_recv_failed(void) {}
 
 #else
   /* POSIX (Linux, macOS, etc.) */
@@ -73,6 +83,8 @@
 
   static inline void pp_net_init(void) {}
   static inline void pp_net_cleanup(void) {}
+  static inline void pp_never_block(pp_socket_t fd) { (void)fd; }
+  static inline void pp_recv_failed(void) {}
   /* Close the socket in programs this process launches. */
   static inline void pp_no_inherit(pp_socket_t fd) {
   #ifdef FD_CLOEXEC
