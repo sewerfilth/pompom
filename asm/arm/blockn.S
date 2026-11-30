@@ -209,9 +209,13 @@ ppN_sbox_x:
 .endm
 
     .globl SYM(pompom_blockN)
+#ifdef __APPLE__
     .globl pompom_blockN
+#endif
 SYM(pompom_blockN):
-pompom_blockN:
+#ifdef __APPLE__
+pompom_blockN:              /* Without the underscore too; elsewhere SYM() is it. */
+#endif
     cbz     w2, .LppN_ret
 
     /* ---- load constants once ---- */
