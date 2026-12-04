@@ -75,11 +75,14 @@ int main(void) {
     pompom_beacon_assignment_t a;
     if (read_all(0, &a, sizeof(a)) != 1) return 1;
 
-    apply_sandbox();
-
+    /* allocate the beacon's buffers before sandboxing: SECCOMP_MODE_STRICT
+     * (Linux) allows only read, write, _exit and sigreturn on an
+     * already-open fd, not the brk/mmap a first calloc this size may need */
     pompom_beacon_t *b = pompom_beacon_open(&a);
     pompom_wipe(&a, sizeof(a));
     if (!b) return 1;
+
+    apply_sandbox();
 
     for (;;) {
         uint8_t lenb[4];
@@ -100,6 +103,8 @@ int main(void) {
         }
     }
 done:
-    pompom_beacon_close(b);
-    return 0;
+    /* Not pompom_beacon_close(b): under SECCOMP_MODE_STRICT, free() of a
+     * large allocation may try munmap, which that filter forbids. The
+     * process is exiting either way; the kernel reclaims the memory. */
+    _exit(0);
 }
