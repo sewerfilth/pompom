@@ -730,4 +730,36 @@ pompom_chain_t *pompom_chain_open(const char *path, const uint8_t psk[32]) {
     (void)path; (void)psk;
     return NULL;
 }
+/* No chain can exist here, so none of these is ever reached with a real one. */
+void pompom_chain_close(pompom_chain_t *c) { (void)c; }
+uint64_t pompom_chain_generation(const pompom_chain_t *c) { (void)c; return 0; }
+int pompom_chain_seal(pompom_chain_t *c, const void *msg, size_t len,
+                      pompom_chain_emit_fn emit, void *ctx) {
+    (void)c; (void)msg; (void)len; (void)emit; (void)ctx; return POMPOM_CHAIN_IO;
+}
+int pompom_chain_resend(pompom_chain_t *c, pompom_chain_emit_fn emit, void *ctx) {
+    (void)c; (void)emit; (void)ctx; return POMPOM_CHAIN_IO;
+}
+int pompom_chain_ack(pompom_chain_t *c, const uint8_t *ack, size_t len) {
+    (void)c; (void)ack; (void)len; return POMPOM_CHAIN_IO;
+}
+int pompom_chain_assignment(const pompom_chain_t *c, unsigned index,
+                            pompom_beacon_assignment_t *a) {
+    (void)c; (void)index; (void)a; return POMPOM_CHAIN_IO;
+}
+int pompom_chain_push(pompom_chain_t *c, unsigned beacon, const uint8_t *pkt, size_t len) {
+    (void)c; (void)beacon; (void)pkt; (void)len; return POMPOM_CHAIN_IO;
+}
+int pompom_chain_compile(pompom_chain_t *c) { (void)c; return POMPOM_CHAIN_IO; }
+int pompom_chain_message(const pompom_chain_t *c, void *buf, size_t cap, size_t *len,
+                         uint8_t set_id[POMPOM_SET_ID]) {
+    (void)c; (void)buf; (void)cap; (void)len; (void)set_id; return POMPOM_CHAIN_IO;
+}
+int pompom_chain_consumed(pompom_chain_t *c) { (void)c; return POMPOM_CHAIN_IO; }
+int pompom_chain_last_ack(const pompom_chain_t *c, uint8_t ack[POMPOM_CHAIN_ACK]) {
+    (void)c; (void)ack; return POMPOM_CHAIN_IO;
+}
+long pompom_chain_attempts(const pompom_chain_t *c, pompom_chain_attempt_t *out, size_t max) {
+    (void)c; (void)out; (void)max; return -1;
+}
 #endif

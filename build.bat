@@ -75,7 +75,7 @@ set "AR=lib"
 set "ARFLAGS=/nologo /OUT:"
 
 REM Compile all C sources
-for %%f in (src\*.c) do (
+for %%f in (src\*.c beacon\*.c) do (
     echo   compile %%~nf.c
     cl %CFLAGS% /Fo"%BUILDDIR%\%%~nf.obj" "%%f"
     if errorlevel 1 exit /b 1
@@ -132,7 +132,7 @@ set "CFLAGS=-Wall -Wextra -Werror -Iinclude -O2"
 set "AR=ar"
 
 REM Compile C sources
-for %%f in (src\*.c) do (
+for %%f in (src\*.c beacon\*.c) do (
     echo   compile %%~nf.c
     gcc %CFLAGS% -c -o "%BUILDDIR%\%%~nf.o" "%%f"
     if errorlevel 1 exit /b 1

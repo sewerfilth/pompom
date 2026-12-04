@@ -32,5 +32,11 @@ jobs:
       - name: Run test/bench harness (executes ${{ matrix.arch }} asm natively)
         run: make ARCH=${{ matrix.arch }} test
 
+      - name: BLAKE3 vectors and asm vs C reference
+        run: make ARCH=${{ matrix.arch }} blake3
+
+      - name: Chunk sets, beacons and atomic commit
+        run: make ARCH=${{ matrix.arch }} chain
+
       - name: Run stress harness
         run: make ARCH=${{ matrix.arch }} stress
