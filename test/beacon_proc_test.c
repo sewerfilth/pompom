@@ -20,7 +20,7 @@ static int fails = 0, total = 0;
 } while (0)
 
 static const uint8_t psk[32] = { 7, 7, 7 };
-static const uint8_t id[POMPOM_CHAIN_ID] = "beacon-proc-test";
+static const uint8_t id[POMPOM_CHAIN_ID] = "beacon-proc-tst";
 
 typedef struct { pompom_chain_t *rx; pompom_beacon_proc_t *proc[2]; } link_t;
 
