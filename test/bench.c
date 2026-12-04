@@ -16,6 +16,14 @@
 #include "pompom/profile.h"
 #include "pompom/proto.h"
 
+#if defined(__clang__)
+#  define PP_NOOPT __attribute__((optnone))
+#elif defined(__GNUC__)
+#  define PP_NOOPT __attribute__((optimize("O0")))
+#else
+#  define PP_NOOPT
+#endif
+
 #define MUTATE_ITERS  1000000
 #define BLOCK_ITERS   100000
 #define BULK_SIZE     (1 << 20)   /* 1 MB */
@@ -384,7 +392,7 @@ static void bench_block(void) {
            ns_per_byte, mb_s);
 }
 
-__attribute__((optnone))
+PP_NOOPT
 static void bench_crypt_bulk(void) {
     uint8_t key[32]   = {0x01,0x23,0x45,0x67,0x89,0xAB,0xCD,0xEF};
     uint8_t nonce[16] = {0xDE,0xAD,0xBE,0xEF};
