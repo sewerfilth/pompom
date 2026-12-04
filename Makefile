@@ -35,7 +35,7 @@ endif
 # Toolchain defaults
 CC      ?= cc
 AR      ?= ar
-CFLAGS  += -Wall -Wextra -Werror -Iinclude -MMD -MP
+CFLAGS  += -O2 -Wall -Wextra -Werror -Iinclude -MMD -MP
 ARFLAGS := rcs
 
 # Platform detection
@@ -105,11 +105,19 @@ CLIENT_BIN := $(BUILDDIR)/pompom_client
 # Stress / pentest
 STRESS_BIN := $(BUILDDIR)/pompom_stress
 
-.PHONY: all clean test stress examples key32only key32only-run fuzz fuzz-bins
+B3_BIN := $(BUILDDIR)/pompom_blake3
+
+.PHONY: all clean test stress examples blake3 key32only key32only-run fuzz fuzz-bins
 
 all: $(TARGET)
 
 examples: $(HOST_BIN) $(CLIENT_BIN)
+
+blake3: $(B3_BIN)
+	./$(B3_BIN)
+
+$(B3_BIN): test/blake3_test.c test/blake3_vectors.h $(TARGET) | $(BUILDDIR)
+	$(CC) $(CFLAGS) -O2 -o $@ $< $(TARGET)
 
 stress: $(STRESS_BIN)
 	./$(STRESS_BIN)
