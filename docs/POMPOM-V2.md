@@ -4,6 +4,9 @@ pompom is a messaging protocol with its own rolling cipher: no external
 libraries, hot paths in assembly (arm64, x86_64) with C references. It protects
 messages in transit. It is not a long-term storage format.
 
+**This describes what the v2 code does today. It is not the whole hardening plan;
+section 9 lists what is planned and not built.**
+
 **v2 does not interoperate with v1.** v1's keystream exposed the cipher state, so
 16 bytes of known plaintext broke a session. Move off v1.
 
@@ -61,7 +64,9 @@ Every encrypted packet is tagged. `tag = Poly1305(otk, header | 0^6 | ciphertext
 
 ## 5. Chunk sets and chains (`chain.h`, `beacon.h`, `setwire.h`)
 
-For whole messages up to 64 KiB over any transport. `net.h` and `dgram.h` do
+For whole messages up to 64 KiB over any transport. One chain is one direction,
+with a public 16-byte chain id: use a different id per direction, and never
+restart a deleted chain under an old one. `net.h` and `dgram.h` do
 **not** use chains; they send ratcheted single packets.
 
 ### 5.1 Flow
@@ -107,6 +112,7 @@ packets rejected for a bad tag are not logged.
 
 A ring of 8 slots in the state file. Each commit overwrites one with a value
 derived from the new root and both ends' fresh randomness. Failures write none.
+The slots are only written: nothing reads them and no API exposes them.
 
 ### 5.5 Beacons
 
@@ -170,3 +176,23 @@ v1 first, then re-encrypt. The v1 sources remain on the `v1-legacy` branch.
     make ARCH=x86_64 CC="cc -arch x86_64" check     # Rosetta
 
 Programs link `libpompom.a`; beacon-only processes link `libpompom_beacon.a`.
+
+## 9. Planned, not built
+
+| Idea in the plan | State in v2 |
+|---|---|
+| Upper (visible) / lower (hidden) keys | Only `pompom_key_id`. There are no linked upper/lower codes. |
+| Hidden position-based registry | Not built. |
+| BLAKE3 namespace between a real and a fictional dictionary | Not built. BLAKE3 is used only for the cipher, hashing and key separation. |
+| Cascade taking its value from a secured dictionary | Not built. |
+| Bytes on disk earmarked by the OS or pompom against replay | Only collapsing keys and re-encryption on every write; copies of old files are not detected. |
+| Every key check mutating state | Commits and failed convergence change the state file. Rejected packets and opening a chain do not. |
+| Score as a scar that traps misuse | The scar ring exists but nothing uses it. |
+| Logging the attempting executable's signature | A hash of the executable file, not an OS code signature. |
+| Derivative keys mutating the secret | The chain root collapses. There is no hierarchy of derived keys. |
+| A `.cute` folder assembled by compilation | Not built. |
+| Large files, chunked, with LSC compression | Not built. 64 KiB per message, no compression. |
+| Hypervisor-style separation | Beacons are a separate library with a flat-byte boundary. No isolation is provided. |
+| `net.h` / `dgram.h` delivering only committed messages | Not built. They do not use chains. |
+| cutecontainer relying on pompom, independent of ML-KEM | Not started. Its known encapsulation and signature breaks are unfixed. |
+| Sibling projects (chxx, latentrouter, pim, prong) on v2 | Not ported; they use v1 calls. |
