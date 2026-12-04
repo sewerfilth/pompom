@@ -2,6 +2,8 @@
 
 A rolling stream cipher and authenticated, encrypted UDP messaging protocol, implemented in assembly with C wrappers. Ships as a static library (`libpompom.a`) for apps to link against.
 
+**Full documentation: [docs/POMPOM-V2.md](docs/POMPOM-V2.md)** (design, limits, moving from v1).
+
 ## Quick start
 
 ```c
@@ -42,8 +44,9 @@ Requires: C compiler (gcc/clang), assembler (as/nasm), Make.
 
 ```
 make                # build libpompom.a
-make test           # unit tests + bench (13 tests)
-make stress         # stress + pentests (47 tests)
+make check          # BLAKE3 vectors, unit tests, chain tests, stress suite
+make test           # unit tests + bench
+make stress         # stress + pentests
 make examples       # host + client binaries
 make ARCH=x86_64    # cross-compile
 ```

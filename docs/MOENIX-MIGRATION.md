@@ -1,3 +1,6 @@
+> **Written for pompom v1.** v1's cipher is broken and v2 changes the API and wire format.
+> Follow [POMPOM-V2.md](POMPOM-V2.md), section 7.
+
 # MoeNix migration: pompom `7bc02ec`
 
 Commit `7bc02ec` breaks the pompom wire format, ABI and payload limit. This page lists what that

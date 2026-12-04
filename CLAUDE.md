@@ -1,5 +1,7 @@
 # Pompom — Claude Instructions
 
+Design, limits and the v1 migration table: `docs/POMPOM-V2.md`. Keep it current with the code.
+
 ## What this is
 
 Rolling stream cipher + authenticated, encrypted UDP protocol library for MoeNix's networking
@@ -157,7 +159,7 @@ make test                                     # test/bench.c unit tests + bench
 make blake3                                   # official vectors + asm vs C reference
 make chain                                    # chunk sets, beacons, atomic commit
 make check                                    # blake3 + test + chain + stress
-make stress                                   # test/stress.c stress + pentests (UDP ports 9910–9944)
+make stress                                   # test/stress.c stress + pentests (UDP ports 9910–9945)
 make ARCH=x86_64 CC="cc -arch x86_64" stress  # x86_64 (nasm) under Rosetta on macOS
 ```
 Run the arm64 and x86_64 stress suites sequentially — they share UDP ports. `make clean` after

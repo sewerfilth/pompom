@@ -70,8 +70,8 @@ int pompom_sack_merge_ref(pompom_sack_t *s, uint32_t rtop, uint64_t rbits,
  * thunks of asm/x86_64/x64_abi.inc -- and arm64), else the reference ---- */
 
 #if defined(__aarch64__) || defined(__x86_64__) || defined(_M_X64)
-/* asm/arm/side_core.S, asm/x86_64/side_core.asm provide pompom_side_init,
- * pompom_replay_*, pompom_sack_merge. */
+/* asm/arm/side_core.S, asm/x86_64/side_core.asm provide
+ * pompom_replay_* and pompom_sack_merge. */
 #else
 int pompom_sack_merge(pompom_sack_t *s, uint32_t rtop, uint64_t rbits,
                       uint64_t *newly_acked, uint64_t *newly_lost) {

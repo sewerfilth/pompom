@@ -1,0 +1,172 @@
+# pompom v2
+
+pompom is a messaging protocol with its own rolling cipher: no external
+libraries, hot paths in assembly (arm64, x86_64) with C references. It protects
+messages in transit. It is not a long-term storage format.
+
+**v2 does not interoperate with v1.** v1's keystream exposed the cipher state, so
+16 bytes of known plaintext broke a session. Move off v1.
+
+## 1. Status
+
+| | |
+|---|---|
+| Review | No independent security review. BLAKE3 is well studied; this implementation and the protocol around it are new. |
+| Tested | macOS arm64, x86_64 under Rosetta; native Linux x86_64 and i686 in CI |
+| Not tested | Windows (MSVC/MinGW), Nintendo Switch, libFuzzer runs of the v2 code |
+| No storage backend | `pompom/chain.h` on Windows and Switch: `create`/`open` return NULL |
+
+## 2. Keys
+
+| Name | Size | Secret | Use |
+|---|---|---|---|
+| lower key (PSK) | 32 random bytes | yes | everything is derived from it; never sent |
+| upper id | 16 bytes | no | `pompom_key_id(psk, id)`, one-way; for selecting a record. Not sent on the wire. |
+
+The lower key must be random. No amount of mixing protects a guessable one.
+
+## 3. Cipher
+
+* Keystream: BLAKE3 keyed mode, `key = stream key`, `input = 16-byte nonce`,
+  read as 64-byte blocks. The key is only ever an input to the compression
+  function.
+* Ratchet: `pompom_ratchet(state, receipt)` replaces the key with
+  `BLAKE3_keyed(old key, generation, block, nonce, H(receipt))` and restarts the
+  block counter.
+* MAC: Poly1305 (RFC 8439), one-time key = first 32 bytes of the packet's first
+  keystream block; payload starts at the next block.
+
+## 4. Sessions and packets (`proto.h`, `net.h`, `dgram.h`)
+
+Handshake, in the clear:
+
+    HELLO  [nonce:16][cookie:20] ->
+                                 <- COOKIE [cookie:20]   (only when demanded)
+    HELLO  [nonce:16][cookie:20] ->
+                                 <- ACCEPT [nonce:16]
+
+Session keys: BLAKE3 key derivation over `psk, client nonce, server nonce, hello
+flags, accept flags`, giving a key per direction for the main channel and a key
+and nonce base per direction for the side channel.
+
+Frame: `"P2" | type:1 | flag:1 | seq:4 | len:2 | ciphertext (<= 1444) | tag:16`.
+Every encrypted packet is tagged. `tag = Poly1305(otk, header | 0^6 | ciphertext)`.
+
+* **Main channel:** lockstep. After each packet both ends ratchet that direction
+  with the packet's tag, so each packet changes the key of all later ones. A
+  forged packet changes nothing.
+* **Side channel:** loss tolerant. Fresh stream per sequence number, 64-packet
+  replay window, keys do not ratchet.
+* **Cookies:** `BLAKE3_keyed(host secret, address, client nonce, epoch, counter)`.
+
+## 5. Chunk sets and chains (`chain.h`, `beacon.h`, `setwire.h`)
+
+For whole messages up to 64 KiB over any transport. `net.h` and `dgram.h` do
+**not** use chains; they send ratcheted single packets.
+
+### 5.1 Flow
+
+    sender                        receiver
+    seal -> manifest per beacon -> beacons: check tag and chunk hash, queue
+            + chunks               |
+                                   v
+                                  assembler: apply chunks in index order,
+                                  re-scramble the queue, compile, commit
+    ack  <------- 88 bytes ------- last_ack
+
+A working program is in `examples/chain.c` (`make examples`).
+
+### 5.2 Guarantees
+
+* **All or nothing.** Chunks are encrypted under a random set key, which is
+  stored masked by a hash of every ciphertext chunk. Without all of them,
+  unaltered, the set key cannot be computed.
+* **Generation per chunk.** Applying chunk i advances the set's chain with the
+  chunk's hash; every held chunk is re-scrambled under the new value. A set
+  commits only if the final value meets the sealed commitment.
+* **Collapse.** A commit replaces the root with a function of the old root, all
+  chunks, and fresh randomness from both ends. The old arrival keys stop working.
+* **Atomic commit.** Root, generation, delivered message, ack and log head are
+  one encrypted, authenticated file, written aside, synced and renamed. Every
+  write uses a new nonce.
+* **Delivery.** A committed message stays pending until `consumed()`. After a
+  crash it is delivered again under the same set id.
+* **Retransmission** sends identical bytes. The sender cannot seal another
+  message until the ack arrives. Ask for repeats from your transport; if an ack
+  is lost, send `pompom_chain_last_ack` again.
+
+### 5.3 Attempt log
+
+`<state>.log`, one hash-chained entry per commit or failed convergence: time,
+generation, set id, pass/fail and the BLAKE3 hash of the executable that made the
+attempt. `pompom_chain_attempts` returns -1 if committed entries were edited,
+reordered or cut off. It records only attempts made through this library, and
+packets rejected for a bad tag are not logged.
+
+### 5.4 Scars
+
+A ring of 8 slots in the state file. Each commit overwrites one with a value
+derived from the new root and both ends' fresh randomness. Failures write none.
+
+### 5.5 Beacons
+
+`libpompom_beacon.a` links only the set wire format and BLAKE3. A beacon holds
+one arrival key for one generation; reopen beacons after each commit with a new
+`pompom_chain_assignment`. Assignments and reports are flat bytes, so they can
+cross a pipe, shared memory or a VM boundary. The assembler rechecks everything.
+Beacons in the same process organise work; they do not isolate it.
+
+### 5.6 Set packet layout
+
+    common    kind:1 | beacon:1 | beacons:1 | 0:1 | generation:8 | set_id:16
+    manifest  count:2 | total_len:4 | merkle_root:32 | sealed:112
+    chunk     index:2 | len:2 | path_len:1 | path:32*path_len | data
+
+A 16-byte BLAKE3 tag under the beacon's arrival key is spliced into the body at
+an offset derived from that key and the packet length.
+
+## 6. What v2 does not protect against
+
+* **A leaked lower key.** With it and a recorded handshake, a session can be
+  derived: there is no key exchange. With it and recorded sets, a chain can be
+  followed from the start.
+* **A stolen current root.** Someone who also sees the following traffic can
+  follow the collapses, since the fresh values are sealed under keys they hold.
+* **Rollback.** Restoring an older state file and log together is not detected.
+  That needs a counter outside the machine's snapshots (TPM, server).
+* **Old disk blocks.** "Burning" replaces keys; SSDs and copy-on-write file
+  systems may keep earlier blocks.
+* **An administrator on the same machine** can read memory. Masking the root and
+  moving the tag slow analysis; nothing depends on them for secrecy.
+* **Non-repudiation.** Everything is symmetric: whoever can verify can also seal.
+* **The session WAL** (`wal.h`) stores a live key. Restoring an old entry on the
+  sending side repeats keystream.
+
+## 7. Moving from v1
+
+| v1 | v2 |
+|---|---|
+| 8- or 32-byte PSK | 32 bytes only |
+| `pompom_init(st, key[8], nonce[4])` | `pompom_stream_init(st, key[32], nonce[16])` |
+| `POMPOM_BLOCK_SIZE` 16 | **64**: check every buffer passed to `pompom_block`/`blockN` |
+| `pompom_session_init` | `pompom_session_init_key(s, key, 32)` |
+| `pompom_host_create(key, port)` | `pompom_host_create_key(key, 32, port)` |
+| `pompom_client_connect(key, h, p)` | `pompom_client_connect_key(key, 32, h, p, 0)` |
+| `pompom_client_connect_side` | `pompom_client_connect_key(..., POMPOM_CLIENT_SIDE)` |
+| `pompom_dgram_host` / `_connect` | `pompom_dgram_host_key` / `pompom_dgram_connect_start` + `_poll` |
+| `pompom_session_offer_mac` | gone; tags are always on |
+| `KEY32ONLY=1` | gone; it is the only mode |
+| wire magic `PP` | `P2` |
+| WAL format 1 | format 2; old files are refused |
+
+Data encrypted with v1 `pompom_crypt` cannot be decrypted by v2. Decrypt it with
+v1 first, then re-encrypt. The v1 sources remain on the `v1-legacy` branch.
+
+## 8. Building and testing
+
+    make            # libpompom.a and libpompom_beacon.a
+    make check      # BLAKE3 vectors, unit/bench, chain, stress (UDP ports 9910-9945)
+    make examples
+    make ARCH=x86_64 CC="cc -arch x86_64" check     # Rosetta
+
+Programs link `libpompom.a`; beacon-only processes link `libpompom_beacon.a`.

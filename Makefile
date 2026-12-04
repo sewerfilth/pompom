@@ -113,7 +113,11 @@ B3_BIN := $(BUILDDIR)/pompom_blake3
 
 all: $(TARGET) $(BEACON_LIB)
 
-examples: $(HOST_BIN) $(CLIENT_BIN)
+examples: $(HOST_BIN) $(CLIENT_BIN) $(BUILDDIR)/pompom_chain_example
+
+$(BUILDDIR)/pompom_chain_example: examples/chain.c $(TARGET) $(BEACON_LIB) | $(BUILDDIR)
+	$(CC) $(CFLAGS) -o $@ $< $(TARGET) $(BEACON_LIB)
+
 
 blake3: $(B3_BIN)
 	./$(B3_BIN)
