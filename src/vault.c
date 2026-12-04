@@ -206,14 +206,39 @@ done:
     return rc;
 }
 
+/* Seeds a fresh real entry for child_name in *t (child's own table) from an
+ * already-spent parent value; shared by pompom_vault_derive and
+ * pompom_vault_derive_into. */
+static int seed_child(pompom_vault_t *child, table_t *t, const uint8_t parent_value[32],
+                      const void *child_name, size_t child_len,
+                      char child_code[POMPOM_VAULT_CODE], uint8_t child_token[32]) {
+    char cc[POMPOM_VAULT_CODE];
+    pompom_vault_code(child->lower, child_name, child_len, cc);
+    unsigned cpos = position(child, cc);
+    if (is_used(t, cpos)) return POMPOM_VAULT_REJECTED;
+    uint8_t fresh[32], secret[32];
+    int rc = POMPOM_VAULT_IO;
+    if (pp_fill_random(fresh, 32) != 0 || pp_fill_random(child_token, 32) != 0) goto done;
+    /* the child's secret descends from the parent's just-spent value: a
+     * snapshot, not a live link — later parent activity does not move it */
+    pompom_b3_derive("pompom 2 vault derive", parent_value, 32, secret, 32);
+    for (int i = 0; i < 32; i++) secret[i] ^= fresh[i];
+    real_mark(child, cc, cpos, secret, child_token, t->slot[cpos].mark);
+    memcpy(t->slot[cpos].secret, secret, 32);
+    set_used(t, cpos);
+    memcpy(child_code, cc, POMPOM_VAULT_CODE);
+    rc = POMPOM_VAULT_OK;
+done:
+    pompom_wipe(fresh, 32); pompom_wipe(secret, 32);
+    return rc;
+}
+
 int pompom_vault_derive(pompom_vault_t *v, const char *parent_code, const uint8_t parent_token[32],
                         const void *child_name, size_t child_len,
                         char child_code[POMPOM_VAULT_CODE], uint8_t child_token[32]) {
     if (!v || !parent_code || strlen(parent_code) != POMPOM_VAULT_CODE - 1 || !parent_token ||
         !child_name || !child_len || !child_code || !child_token)
         return POMPOM_VAULT_REJECTED;
-    char cc[POMPOM_VAULT_CODE];
-    pompom_vault_code(v->lower, child_name, child_len, cc);
     table_t *t = malloc(sizeof(*t));
     int rc = POMPOM_VAULT_IO;
     if (!t) return rc;
@@ -227,27 +252,60 @@ int pompom_vault_derive(pompom_vault_t *v, const char *parent_code, const uint8_
     }
     log_attempt(t, v, parent_code, 1);
 
-    unsigned cpos = position(v, cc);
-    if (is_used(t, cpos)) { rc = POMPOM_VAULT_REJECTED; goto done; }
-    uint8_t fresh[32], secret[32];
-    if (pp_fill_random(fresh, 32) != 0 || pp_fill_random(child_token, 32) != 0) goto done;
-    /* the child's secret descends from the parent's just-spent value: a
-     * snapshot, not a live link — later parent activity does not move it */
-    pompom_b3_derive("pompom 2 vault derive", parent_value, 32, secret, 32);
-    for (int i = 0; i < 32; i++) secret[i] ^= fresh[i];
-    real_mark(v, cc, cpos, secret, child_token, t->slot[cpos].mark);
-    memcpy(t->slot[cpos].secret, secret, 32);
-    set_used(t, cpos);
+    rc = seed_child(v, t, parent_value, child_name, child_len, child_code, child_token);
+    if (rc != POMPOM_VAULT_OK) goto done;
 
-    if (save(v, t) != 0) goto done;
+    if (save(v, t) != 0) { rc = POMPOM_VAULT_IO; goto done; }
     memcpy(&v->t, t, sizeof(*t));
-    memcpy(child_code, cc, POMPOM_VAULT_CODE);
-    rc = POMPOM_VAULT_OK;
 done:
-    pompom_wipe(fresh, 32); pompom_wipe(secret, 32);
     pompom_wipe(parent_value, 32); pompom_wipe(parent_next, 32);
     pompom_wipe(t, sizeof(*t));
     free(t);
+    return rc;
+}
+
+int pompom_vault_derive_into(pompom_vault_t *parent, const char *parent_code,
+                             const uint8_t parent_token[32],
+                             pompom_vault_t *child, const void *child_name, size_t child_len,
+                             char child_code[POMPOM_VAULT_CODE], uint8_t child_token[32]) {
+    if (parent == child)
+        return pompom_vault_derive(parent, parent_code, parent_token,
+                                   child_name, child_len, child_code, child_token);
+    if (!parent || !child || !parent_code || strlen(parent_code) != POMPOM_VAULT_CODE - 1 ||
+        !parent_token || !child_name || !child_len || !child_code || !child_token)
+        return POMPOM_VAULT_REJECTED;
+
+    table_t *pt = malloc(sizeof(*pt));
+    table_t *ct = malloc(sizeof(*ct));
+    int rc = POMPOM_VAULT_IO;
+    if (!pt || !ct) goto done;
+    memcpy(pt, &parent->t, sizeof(*pt));
+    memcpy(ct, &child->t, sizeof(*ct));
+
+    unsigned ppos;
+    uint8_t parent_value[32], parent_next[32];
+    if (!verify_and_mutate(parent, pt, parent_code, parent_token, &ppos, parent_value, parent_next)) {
+        rc = POMPOM_VAULT_REJECTED;
+        pompom_wipe(parent_value, 32); pompom_wipe(parent_next, 32);
+        goto done;
+    }
+    log_attempt(pt, parent, parent_code, 1);
+
+    rc = seed_child(child, ct, parent_value, child_name, child_len, child_code, child_token);
+    pompom_wipe(parent_value, 32); pompom_wipe(parent_next, 32);
+    if (rc != POMPOM_VAULT_OK) goto done;
+
+    /* commit the child first: if saving the parent then fails, the child
+     * entry exists with its parent not yet marked spent, which can only be
+     * retried as if derive_into were called again — never a torn parent
+     * mutation with no child to show for it */
+    if (save(child, ct) != 0) { rc = POMPOM_VAULT_IO; goto done; }
+    if (save(parent, pt) != 0) { rc = POMPOM_VAULT_IO; goto done; }
+    memcpy(&child->t, ct, sizeof(*ct));
+    memcpy(&parent->t, pt, sizeof(*pt));
+done:
+    if (pt) { pompom_wipe(pt, sizeof(*pt)); free(pt); }
+    if (ct) { pompom_wipe(ct, sizeof(*ct)); free(ct); }
     return rc;
 }
 
@@ -286,6 +344,14 @@ int pompom_vault_derive(pompom_vault_t *v, const char *parent_code, const uint8_
                         char child_code[POMPOM_VAULT_CODE], uint8_t child_token[32]) {
     (void)v; (void)parent_code; (void)parent_token; (void)child_name; (void)child_len;
     (void)child_code; (void)child_token;
+    return POMPOM_VAULT_IO;
+}
+int pompom_vault_derive_into(pompom_vault_t *parent, const char *parent_code,
+                             const uint8_t parent_token[32],
+                             pompom_vault_t *child, const void *child_name, size_t child_len,
+                             char child_code[POMPOM_VAULT_CODE], uint8_t child_token[32]) {
+    (void)parent; (void)parent_code; (void)parent_token; (void)child; (void)child_name;
+    (void)child_len; (void)child_code; (void)child_token;
     return POMPOM_VAULT_IO;
 }
 #endif

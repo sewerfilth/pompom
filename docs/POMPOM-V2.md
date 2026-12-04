@@ -204,6 +204,17 @@ returns which answer it gave.
   the parent's token is spent, so deriving twice from the same state is
   not possible without first scoring the parent again to learn its next
   token (which this API does not expose, by design).
+* **Cross-vault derivation.** `pompom_vault_derive_into(parent vault,
+  parent code, child vault, child name)` is the same operation across two
+  open vaults — possibly two files, possibly two different lower keys —
+  instead of within one. The parent's spent value never leaves this call
+  to pass through caller memory on its way to seeding the child. This is
+  the one primitive a "multi-vault" layout needs: a single vault is still
+  the primary unit, derivation (same-file or cross-file) is how one entry
+  seeds another, and anything beyond that — a registry of vault kinds, a
+  policy for which vault seeds which, propagating a scar from one vault to
+  another automatically — is orchestration the caller builds on top, not
+  something this library takes on (`CLAUDE.md`: not a framework).
 * **Log.** The owner's `pompom_vault_attempts` is the only place pass and
   fail are told apart; it is not visible to whoever is scoring.
 * **Caller.** `pp_caller_id` uses the kernel's code-directory hash
@@ -289,7 +300,8 @@ directly, over whatever transport you have, as `examples/chain.c` does.
 | Every key check mutating state | Chains: commits and failed convergence change the file. The vault goes further: every score, pass or fail, rewrites it. Rejected packets and opening either do not. |
 | Score as a scar that traps misuse | The vault's trash bucket (section 9) is the scoring/trapping piece. The chain's scar ring now has a reader, `pompom_chain_scars` (section 5.4); the two stay separate subsystems by design — a chain's scars are a record of collapses, not a trap. |
 | Logging the attempting executable's signature | `pp_caller_id`: the OS code-signature hash on macOS when the binary is signed, else a file hash (section 9). Other platforms still fall back to a file hash; no Windows Authenticode or Linux IMA support. |
-| Derivative keys mutating the secret | Built: `pompom_vault_derive` (section 9). A child's secret descends from the parent's value at the moment of derivation; deriving spends the parent's token exactly as a passing score would. |
+| Derivative keys mutating the secret | Built: `pompom_vault_derive` and, across two open vaults, `pompom_vault_derive_into` (section 9). A child's secret descends from the parent's value at the moment of derivation; deriving spends the parent's token exactly as a passing score would. |
+| Multi-vault layouts (separate Identity/Receipt/Session/Container vaults, one deriving another) | `pompom_vault_derive_into` (section 9) is the primitive this needs. A registry of vault kinds, and any automatic cross-vault scar propagation, is orchestration for the caller to build — not planned inside this library. |
 | A `.cute` folder assembled by compilation | Not built. |
 | Large files, chunked, with LSC compression | Built: `pompom/largefile.h` (section 10). Splits a buffer of any size into an ordered run of sets, driven one at a time; compression is a pluggable codec the caller supplies. pompom does not ship an LSC adapter — see section 10 for why. |
 | Hypervisor-style separation | Built: `pompom/beacon_proc.h` + `tools/beacon_runner.c` (section 11). A beacon as its own process, linked only to the beacon library, with a best-effort OS sandbox. |

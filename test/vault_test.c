@@ -129,6 +129,55 @@ int main(void) {
     pompom_vault_t *bad = pompom_vault_open(path, other);
     CHECK("wrong lower key cannot open", bad == NULL);
 
+    /* cross-vault derivation: a second file, a different lower key, seeded
+     * from an entry scored in the first */
+    char path2[300];
+    snprintf(path2, sizeof(path2), "%s.2", path);
+    char lockp2[320];
+    snprintf(lockp2, sizeof(lockp2), "%s.lock", path2);
+    unlink(path2);
+    unlink(lockp2);
+    uint8_t other_lower[32];
+    memcpy(other_lower, lower, 32);
+    other_lower[31] ^= 1;
+    pompom_vault_t *v2 = pompom_vault_create(path2, other_lower);
+    CHECK("second vault create", v2 != NULL);
+
+    char icode[POMPOM_VAULT_CODE];
+    uint8_t itoken[32];
+    rc = pompom_vault_enrol(v, "identity", 8, icode, itoken);
+    CHECK("identity enrol ok", rc == POMPOM_VAULT_OK);
+
+    char rcode[POMPOM_VAULT_CODE];
+    uint8_t rtoken[32];
+    rc = pompom_vault_derive_into(v, icode, itoken, v2, "receipt", 7, rcode, rtoken);
+    CHECK("derive_into ok", rc == POMPOM_VAULT_OK);
+
+    uint8_t rvalue[32], rnext[32];
+    rc = pompom_vault_score(v2, rcode, rtoken, rvalue, rnext);
+    CHECK("derived entry scores in its own vault", rc == POMPOM_VAULT_OK);
+
+    /* the identity token derive_into spent no longer scores in v */
+    uint8_t ireplay_value[32], ireplay_next[32];
+    rc = pompom_vault_score(v, icode, itoken, ireplay_value, ireplay_next);
+    CHECK("derive_into spent the parent's token like a score", rc == POMPOM_VAULT_OK);
+    CHECK("the spent identity value is not reproduced",
+          memcmp(ireplay_value, rvalue, 32) != 0);
+
+    /* re-deriving into an already-real name is rejected cleanly */
+    char icode2[POMPOM_VAULT_CODE];
+    uint8_t itoken2[32];
+    rc = pompom_vault_enrol(v, "identity2", 9, icode2, itoken2);
+    CHECK("identity2 enrol ok", rc == POMPOM_VAULT_OK);
+    char rcode_again[POMPOM_VAULT_CODE];
+    uint8_t rtoken_again[32];
+    rc = pompom_vault_derive_into(v, icode2, itoken2, v2, "receipt", 7, rcode_again, rtoken_again);
+    CHECK("derive_into into a taken child name is rejected", rc == POMPOM_VAULT_REJECTED);
+
+    pompom_vault_close(v2);
+    unlink(path2);
+    unlink(lockp2);
+
     pompom_vault_close(v);
     unlink(path);
     unlink(lockp);

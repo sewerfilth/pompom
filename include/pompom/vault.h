@@ -74,6 +74,19 @@ int pompom_vault_derive(pompom_vault_t *v, const char *parent_code, const uint8_
                         const void *child_name, size_t child_len,
                         char child_code[POMPOM_VAULT_CODE], uint8_t child_token[32]);
 
+/* As pompom_vault_derive, but the parent is scored in `parent` and the child
+ * is seeded into a different, already-open vault `child` — two separate
+ * files, possibly under two different lower keys. Lets one vault's entry
+ * (an Identity, say) seed another's (a Receipt, a Session) without the
+ * parent's value ever leaving this call to pass through caller memory.
+ * Same rules as pompom_vault_derive: REJECTED if the parent code or token is
+ * wrong, or the child name's slot in `child` is already real. parent and
+ * child may be the same vault, with the same effect as pompom_vault_derive. */
+int pompom_vault_derive_into(pompom_vault_t *parent, const char *parent_code,
+                             const uint8_t parent_token[32],
+                             pompom_vault_t *child, const void *child_name, size_t child_len,
+                             char child_code[POMPOM_VAULT_CODE], uint8_t child_token[32]);
+
 /* OK for pass and fail alike. */
 int pompom_vault_score(pompom_vault_t *v, const char *code, const uint8_t token[32],
                        uint8_t value[32], uint8_t next[32]);

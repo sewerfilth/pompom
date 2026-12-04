@@ -15,6 +15,8 @@
 #include "pompom/beacon.h"
 #include "pompom/blake3.h"
 
+#if !defined(_WIN32) && !defined(__SWITCH__)
+
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -108,3 +110,9 @@ done:
      * process is exiting either way; the kernel reclaims the memory. */
     _exit(0);
 }
+
+#else  /* no process backend on this platform (pompom/beacon_proc.h never
+        * spawns this binary here; it is a stub only so cross-builds that
+        * glob every source file, such as the libnx build, still link) */
+int main(void) { return 1; }
+#endif
