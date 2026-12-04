@@ -28,12 +28,9 @@
 
 typedef struct pompom_host pompom_host_t;
 
-
 /*
- * Bind with an 8- or 32-byte PSK. 32 bytes is recommended: session keys are then
- * derived per handshake and tags are mandatory (see pompom/proto.h). Clients must
- * share the key. Returns NULL on bad key_len, bind failure or a failure
- * of the OS random source.
+ * Bind with the 32-byte pre-shared key, which clients must share. Returns NULL
+ * on bad key_len, bind failure or a failure of the OS random source.
  */
 pompom_host_t *pompom_host_create_key(const uint8_t *key, size_t key_len, uint16_t port);
 
