@@ -9,7 +9,7 @@
 
 /* ---- Wire format ---- */
 
-#define POMPOM_PROTO_MAGIC  0x5050   /* "PP" on the wire (big-endian) */
+#define POMPOM_PROTO_MAGIC  0x5032   /* "P2" on the wire (big-endian) */
 #define POMPOM_HDR_SIZE     10
 #define POMPOM_MAX_PAYLOAD  1444     /* fits in standard MTU (1500-20-8-12-16 tag) */
 #define POMPOM_MAX_PACKET   (POMPOM_HDR_SIZE + POMPOM_MAX_PAYLOAD + POMPOM_TAG_SIZE)
@@ -22,15 +22,12 @@
 #define POMPOM_PKT_COOKIE   0x05     /* stateless HELLO cookie (cleartext) */
 
 /*
- * Build with -DPOMPOM_REQUIRE_KEY32 to refuse the 8-byte compatibility mode:
- * session_init_key, host and client creation reject an 8-byte key, and a session
- * made with pompom_session_init cannot handshake.
+ * The lower key: 32 random bytes, shared in advance, never sent. The upper id
+ * (pompom_key_id) is derived from it one-way and is safe to show.
  */
-#ifdef POMPOM_REQUIRE_KEY32
-  #define POMPOM_KEY_LEN_OK(n) ((n) == 32)
-#else
-  #define POMPOM_KEY_LEN_OK(n) ((n) == 8 || (n) == 32)
-#endif
+#define POMPOM_PSK_SIZE     32
+#define POMPOM_ID_SIZE      16
+#define POMPOM_KEY_LEN_OK(n) ((n) == POMPOM_PSK_SIZE)
 
 /*
  * Returned by pompom_pkt_hello and pompom_pkt_accept when the OS random source
@@ -54,94 +51,59 @@
  *
  * flag byte:
  *   HELLO/ACCEPT: POMPOM_HS_SIDE   — side channel offered / accepted
- *                 POMPOM_HS_MAC    — main-channel tags offered / accepted
  *   DATA/PING:    POMPOM_FLAG_SIDE — side-channel packet: `seq` is the side
  *                 counter, payload keyed per packet (see pompom/side.h)
  *
- * Authentication (encrypt-then-MAC, Poly1305 — pompom/mac.h):
- *   Each packet's keystream starts with 32 bytes that become that packet's
- *   one-time Poly1305 key; the payload is encrypted with the keystream that
- *   follows. tag = Poly1305(otk, header ‖ 0^6 ‖ ciphertext) — the header is
- *   padded to one block, and its len field fixes the ciphertext length.
- *   Side: keystream from pompom_side_init(side_key, base, seq).
- *   Main: the next 32 bytes of the rolling state; the receiver verifies on a
- *   copy and commits state + rx_seq only after the tag checks out.
- *   Receivers check the tag before decrypting or touching any session state,
- *   so a forged packet changes nothing (it does not consume its seq).
+ * Every encrypted packet is tagged (encrypt-then-MAC, Poly1305). The first
+ * keystream block of a packet supplies its one-time key; the payload uses the
+ * blocks after it. tag = Poly1305(otk, header ‖ 0^6 ‖ ciphertext).
+ * Receivers check the tag before decrypting or touching session state.
  *
- * Old peers never set POMPOM_HS_MAC, so they keep the untagged main channel.
- * The flag travels in the cleartext handshake: with 8-byte keys an on-path
- * attacker can strip it (downgrade). The side channel is always tagged.
+ * Main channel: lockstep, and ratcheted — after each packet both ends replace
+ * the direction's key using that packet's tag as the receipt. Each packet
+ * therefore changes the key of every packet after it.
  *
  * Handshake bodies (cleartext):
- *   HELLO   [nonce:4][ext:12][cookie:20]   POMPOM_HS_COOKIE set; cookie all-zero
- *                                           until the host asks for one.
- *                                           (Pre-cookie peers send [nonce:4] only;
- *                                           pre-cookie hosts read only the nonce.)
- *   COOKIE  [cookie:20]                    host → client, no state kept. 30 bytes on
- *                                           the wire vs the 46-byte HELLO it answers,
- *                                           and only sent to padded HELLOs.
- *   ACCEPT  [nonce:4]                      8-byte PSK
- *           [nonce:4][ext:12]              32-byte PSK (POMPOM_HS_KEY32)
- * The client copies the cookie into its HELLO and resends it verbatim otherwise.
+ *   HELLO   [nonce:16][cookie:20]   cookie all-zero until the host asks for one
+ *   COOKIE  [cookie:20]             host → client, no state kept
+ *   ACCEPT  [nonce:16]
  *
- * Keys:
- *   8-byte PSK (compatibility): the PSK is the lane key of every session's
- *     main states, nonces are 4 bytes, MAC optional — the pre-existing scheme.
- *   32-byte PSK: HELLO/ACCEPT set POMPOM_HS_KEY32 and carry 16-byte nonces
- *     (nonce ‖ ext); MAC is mandatory. All session keys (main tx/rx lane keys,
- *     side keys/bases, hence every per-packet MAC key) are derived from the PSK,
- *     both nonces and both handshake flag bytes — see derive_session in proto.c.
- *     Peers must use the same PSK size; a mismatch is refused in the handshake.
+ * Keys: all session keys are derived from the PSK, both nonces and both
+ * handshake flag bytes — see derive_session in proto.c. A stripped or altered
+ * offer derives different keys on the two ends, and the first tag fails.
  */
 
 #define POMPOM_HS_SIDE      0x01
-#define POMPOM_HS_MAC       0x02
-#define POMPOM_HS_COOKIE    0x04     /* HELLO is padded and its sender can answer a COOKIE */
-#define POMPOM_HS_KEY32     0x08     /* 32-byte PSK: 16-byte nonces, derived session keys */
+#define POMPOM_HS_COOKIE    0x04     /* HELLO sender can answer a COOKIE */
 #define POMPOM_FLAG_SIDE    0x01
 
 #define POMPOM_COOKIE_SIZE  20
-#define POMPOM_HELLO_BODY   (4 + 12 + POMPOM_COOKIE_SIZE)
-#define POMPOM_ACCEPT_MAX   (POMPOM_HDR_SIZE + 16)
-
-/* Derivation labels (arbitrary, distinct, != 0, != ~0). */
-#define POMPOM_SIDE_LABEL_C2S 0x53446373u   /* "SDcs" */
-#define POMPOM_SIDE_LABEL_S2C 0x53447363u   /* "SDsc" */
-#define POMPOM_MAIN_LABEL_C2S 0x4D4E6373u   /* "MNcs"  32-byte PSK only */
-#define POMPOM_MAIN_LABEL_S2C 0x4D4E7363u   /* "MNsc" */
+#define POMPOM_HELLO_BODY   (POMPOM_NONCE_SIZE + POMPOM_COOKIE_SIZE)
+#define POMPOM_ACCEPT_MAX   (POMPOM_HDR_SIZE + POMPOM_NONCE_SIZE)
 
 /* ---- Session ---- */
 
 typedef struct {
-    pompom_state_t tx;           /* outbound cipher state */
-    pompom_state_t rx;           /* inbound cipher state */
+    pompom_state_t tx;           /* outbound rolling state */
+    pompom_state_t rx;           /* inbound rolling state */
     uint32_t       tx_seq;       /* next outbound sequence number */
     uint32_t       rx_seq;       /* next expected inbound sequence */
-    uint8_t        key[8];       /* pre-shared key (8-byte mode) */
-    uint8_t        key32[32];    /* pre-shared key (32-byte mode) */
-    uint8_t        key_len;      /* 8 or 32 */
+    uint8_t        psk[POMPOM_PSK_SIZE];
     uint8_t        established;  /* 1 after handshake complete */
 
     /* Handshake state */
-    uint8_t  local_nonce[4];
-    uint8_t  remote_nonce[4];
-    uint8_t  local_ext[12];      /* nonce extension (32-byte mode) */
-    uint8_t  remote_ext[12];
-    uint8_t  hs_hello_flags;     /* flag bytes as sent/received, bound into the 32-byte KDF */
+    uint8_t  local_nonce[POMPOM_NONCE_SIZE];
+    uint8_t  remote_nonce[POMPOM_NONCE_SIZE];
+    uint8_t  hs_hello_flags;     /* flag bytes as sent/received, bound into the KDF */
     uint8_t  hs_accept_flags;
 
-    /* Main-channel authentication */
-    uint8_t  mac_offer;          /* we offer/accept tags (default on) */
-    uint8_t  mac_on;             /* both ends agreed */
-
-    /* Side channel (loss-tolerant; optional) */
-    uint8_t         side_offer;          /* we offer/accept the side channel */
-    uint8_t         side_on;             /* both ends agreed */
-    uint8_t         side_tx_key[8];
-    uint8_t         side_rx_key[8];
-    uint8_t         side_tx_base[4];
-    uint8_t         side_rx_base[4];
+    /* Side channel (loss-tolerant; optional; keys do not ratchet) */
+    uint8_t         side_offer;
+    uint8_t         side_on;
+    uint8_t         side_tx_key[POMPOM_KEY_SIZE];
+    uint8_t         side_rx_key[POMPOM_KEY_SIZE];
+    uint8_t         side_tx_base[POMPOM_NONCE_SIZE];
+    uint8_t         side_rx_base[POMPOM_NONCE_SIZE];
     uint32_t        side_tx_seq;         /* last side seq sent (0 = none) */
     pompom_replay_t side_rx_win;         /* replay window over peer's side seqs */
 } pompom_session_t;
@@ -193,7 +155,7 @@ int pompom_pkt_finish(pompom_session_t *sess,
                       const uint8_t *accept_pkt, size_t accept_len);
 
 /*
- * Encode a DATA packet: header + encrypt payload (+ tag if MAC negotiated).
+ * Encode a DATA packet: header + encrypt payload + tag.
  * `out` needs POMPOM_HDR_SIZE + len + POMPOM_TAG_SIZE bytes.
  * Returns total packet size or -1 on error.
  */
@@ -235,19 +197,14 @@ static inline int pompom_pkt_is_side(const uint8_t *pkt, size_t pktlen) {
 
 /* ---- Session lifecycle ---- */
 
-/* Initialize session with an 8-byte pre-shared key (compatibility mode, see above). */
-void pompom_session_init(pompom_session_t *sess, const uint8_t key[8]);
-
-/* Initialize with an 8- or 32-byte pre-shared key (32 recommended). 0, or -1 for another size. */
+/* Initialize with the 32-byte pre-shared key. 0, or -1 for another size. */
 int  pompom_session_init_key(pompom_session_t *sess, const uint8_t *key, size_t key_len);
+
+/* The visible upper id of a pre-shared key. */
+void pompom_key_id(const uint8_t psk[POMPOM_PSK_SIZE], uint8_t id[POMPOM_ID_SIZE]);
 
 /* Offer (client) / accept (server) the side channel. Call before the handshake. */
 void pompom_session_offer_side(pompom_session_t *sess);
-
-/* Offer (1, the default) or refuse (0) main-channel tags. Call before the handshake.
- * Refusing only exists to interoperate with / test against pre-MAC behaviour;
- * ignored for 32-byte keys (MAC is mandatory there). */
-void pompom_session_offer_mac(pompom_session_t *sess, int offer);
 
 /* Reset session (clear cipher state, keep key and offers). */
 void pompom_session_reset(pompom_session_t *sess);

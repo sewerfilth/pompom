@@ -211,11 +211,6 @@ static pompom_dgram_t *dgram_new(const pompom_dgram_config_t *cfg) {
     return d;
 }
 
-pompom_dgram_t *pompom_dgram_host(const uint8_t key[8], uint16_t port,
-                                  const pompom_dgram_config_t *cfg) {
-    return pompom_dgram_host_key(key, 8, port, cfg);
-}
-
 /* Datagram mode over a host; takes the host (NULL passes through as failure). */
 static pompom_dgram_t *dgram_serve(pompom_host_t *host, const pompom_dgram_config_t *cfg) {
     if (!host) return NULL;
@@ -252,16 +247,6 @@ pompom_dgram_t *pompom_dgram_connect_start(const uint8_t *key, size_t key_len, c
     }
     d->conn = POMPOM_CONNECT_PENDING;
     pompom_client_set_sim_loss(d->client, d->cfg.sim_loss_ppm);
-    return d;
-}
-
-pompom_dgram_t *pompom_dgram_connect(const uint8_t key[8], const char *host,
-                                     uint16_t port, const pompom_dgram_config_t *cfg) {
-    pompom_dgram_t *d = pompom_dgram_connect_start(key, 8, host, port, cfg);
-    if (d && client_ready(d, -1) != POMPOM_CONNECT_ESTABLISHED) {
-        pompom_dgram_destroy(d);
-        return NULL;
-    }
     return d;
 }
 

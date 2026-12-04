@@ -14,8 +14,8 @@
 #include "pompom/profile.h"
 
 static void demo_cipher(void) {
-    uint8_t key[8]   = {0x01,0x23,0x45,0x67,0x89,0xAB,0xCD,0xEF};
-    uint8_t nonce[4] = {0xDE,0xAD,0xBE,0xEF};
+    uint8_t key[32]   = {0x01,0x23,0x45,0x67,0x89,0xAB,0xCD,0xEF};
+    uint8_t nonce[16] = {0xDE,0xAD,0xBE,0xEF};
 
     const char *msg = "Hello from Nintendo Switch!";
     size_t len = strlen(msg);
@@ -23,10 +23,10 @@ static void demo_cipher(void) {
     uint8_t ct[64], pt[64];
     pompom_state_t enc, dec;
 
-    pompom_init(&enc, key, nonce);
+    pompom_stream_init(&enc, key, nonce);
     pompom_crypt(&enc, (const uint8_t *)msg, ct, len);
 
-    pompom_init(&dec, key, nonce);
+    pompom_stream_init(&dec, key, nonce);
     pompom_crypt(&dec, ct, pt, len);
     pt[len] = '\0';
 

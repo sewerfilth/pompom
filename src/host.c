@@ -1,5 +1,6 @@
 #include "pompom/net.h"
 #include "pompom/proto.h"
+#include "pompom/blake3.h"
 #include "pompom/compat.h"
 #include "pmap.h"
 #include "ptime.h"
@@ -12,8 +13,7 @@
 /* One cookie secret per rotation period (see pompom_host_set_cookie_mode). */
 typedef struct {
     uint8_t  live;
-    uint8_t  key[8], base[4];   /* pompom PRF for the per-cookie pad s */
-    uint8_t  r[16];             /* Poly1305 multiplier, fixed per secret */
+    uint8_t  key[32];           /* keyed-hash secret */
     uint32_t epoch;
 } cookie_secret_t;
 
@@ -29,8 +29,7 @@ typedef struct {
 
 struct pompom_host {
     pp_socket_t fd;
-    uint8_t     key[32];     /* PSK, key_len bytes */
-    size_t      key_len;
+    uint8_t     key[POMPOM_PSK_SIZE];
     pp_map_t    by_id;       /* hash(id)   → peer_t* */
     pp_map_t    by_addr;     /* hash(addr) → peer_t* */
     uint32_t    next_id;
@@ -89,27 +88,18 @@ static uint64_t addr_hash(const struct sockaddr_storage *addr) {
 /* ---- Stateless HELLO cookies ----
  *
  * cookie = counter:4 ‖ tag:16
- * tag    = Poly1305(key = r ‖ s, msg = addr:20 ‖ HELLO nonce+ext:16 ‖ epoch:4)
- *   r    = the secret's fixed 128-bit multiplier
- *   s    = first 16 keystream bytes of pompom_side_init(secret.key, secret.base, counter)
- *
- * This is the Wegman–Carter shape of Poly1305-AES with pompom as the pad PRF:
- * r is reused across cookies, but every cookie gets a fresh pad because the
- * host's counter never repeats under one secret (rotation also resets it).
- * Forging needs the pad, i.e. breaking pompom as a PRF under an 8-byte key.
+ * tag    = BLAKE3_keyed(secret, addr:20 ‖ HELLO nonce:16 ‖ epoch:4 ‖ counter:4)
  */
 
 /* 0, or -1 if the random source failed (*s is then unchanged). */
 static int cookie_secret_new(cookie_secret_t *s, uint32_t epoch) {
     cookie_secret_t n = {0};
-    if (pp_fill_random(n.key, sizeof(n.key)) != 0 ||
-        pp_fill_random(n.base, sizeof(n.base)) != 0 ||
-        pp_fill_random(n.r, sizeof(n.r)) != 0)
+    if (pp_fill_random(n.key, sizeof(n.key)) != 0)
         return -1;
     n.live = 1;
     n.epoch = epoch;
     *s = n;
-    memset(&n, 0, sizeof(n));
+    pompom_wipe(&n, sizeof(n));
     return 0;
 }
 
@@ -130,19 +120,14 @@ static int cookie_rotate(pompom_host_t *h, uint64_t now) {
 
 static void cookie_tag(const cookie_secret_t *s, const struct sockaddr_storage *from,
                        const uint8_t *hello, uint32_t counter, uint8_t tag[POMPOM_TAG_SIZE]) {
-    uint8_t msg[20 + 16 + 4], key[POMPOM_POLY1305_KEY], ks[POMPOM_BLOCK_SIZE];
-    pompom_state_t st;
+    uint8_t msg[20 + POMPOM_NONCE_SIZE + 8];
     addr_bytes(from, msg);
-    memcpy(msg + 20, hello + POMPOM_HDR_SIZE, 16);
-    msg[36] = (uint8_t)(s->epoch >> 24); msg[37] = (uint8_t)(s->epoch >> 16);
-    msg[38] = (uint8_t)(s->epoch >> 8);  msg[39] = (uint8_t)s->epoch;
-
-    pompom_side_init(&st, s->key, s->base, counter);
-    pompom_blockN(&st, ks, 1);
-    memcpy(key, s->r, 16);
-    memcpy(key + 16, ks, 16);
-    pompom_poly1305(tag, msg, sizeof(msg), key);
-    memset(&st, 0, sizeof(st)); memset(ks, 0, sizeof(ks)); memset(key, 0, sizeof(key));
+    memcpy(msg + 20, hello + POMPOM_HDR_SIZE, POMPOM_NONCE_SIZE);
+    for (int i = 0; i < 4; i++) {
+        msg[36 + i] = (uint8_t)(s->epoch >> (24 - 8 * i));
+        msg[40 + i] = (uint8_t)(counter >> (24 - 8 * i));
+    }
+    pompom_b3_keyed(s->key, msg, sizeof(msg), 0, tag, POMPOM_TAG_SIZE);
 }
 
 static int cookie_make(pompom_host_t *h, const struct sockaddr_storage *from,
@@ -265,7 +250,7 @@ static peer_t *alloc_peer(pompom_host_t *h,
     memcpy(&p->addr, addr, addr_len);
     p->addr_len = addr_len;
     p->addr_hash = addr_hash(addr);
-    pompom_session_init_key(&p->session, h->key, h->key_len);
+    pompom_session_init_key(&p->session, h->key, POMPOM_PSK_SIZE);
     if (h->side_offer) pompom_session_offer_side(&p->session);
     p->id = ++h->next_id;
     if (p->id == 0) p->id = ++h->next_id;       /* 0 is never a valid peer id */
@@ -308,10 +293,6 @@ static void sweep_idle(pompom_host_t *h, uint64_t now) {
 
 /* ---- Public API ---- */
 
-pompom_host_t *pompom_host_create(const uint8_t key[8], uint16_t port) {
-    return pompom_host_create_key(key, 8, port);
-}
-
 /* A host with its secrets but no socket yet. */
 static pompom_host_t *host_new(const uint8_t *key, size_t key_len) {
     if (!key || !POMPOM_KEY_LEN_OK(key_len)) return NULL;
@@ -320,7 +301,6 @@ static pompom_host_t *host_new(const uint8_t *key, size_t key_len) {
     pompom_host_t *h = calloc(1, sizeof(*h));
     if (!h) return NULL;
     memcpy(h->key, key, key_len);
-    h->key_len = key_len;
     h->cookie_mode = POMPOM_COOKIE_LOAD;
     if (cookie_secret_new(&h->ck[0], 1) != 0) { free(h); return NULL; }
     h->ck_rotated_ms = h->load_win_ms = pp_now_ms();
@@ -482,7 +462,8 @@ int pompom_host_recv_ex(pompom_host_t *h, uint32_t *peer_id,
 
         /* Handshake: new peer sending HELLO */
         if (!p && raw[2] == POMPOM_PKT_HELLO) {
-            if (n < (ssize_t)(POMPOM_HDR_SIZE + 4) || raw[0] != 0x50 || raw[1] != 0x50)
+            if (n < (ssize_t)(POMPOM_HDR_SIZE + POMPOM_NONCE_SIZE) ||
+                raw[0] != (POMPOM_PROTO_MAGIC >> 8) || raw[1] != (POMPOM_PROTO_MAGIC & 0xFF))
                 continue;
             int need = cookie_needed(h, pp_now_ms());
             if (h->rng_failed) return -1;
@@ -540,13 +521,10 @@ int pompom_host_recv_ex(pompom_host_t *h, uint32_t *peer_id,
                                &pkt_type, plain, &outlen) != 0)
             continue;   /* bad packet, drop */
 
-        if (h->pending_max) {
-            /* only a packet whose tag verified counts: cleartext handshake
-             * types and untagged main packets prove nothing */
-            if (pkt_type == POMPOM_PKT_ACCEPT || pkt_type == POMPOM_PKT_COOKIE ||
-                (!p->session.mac_on && !pompom_pkt_is_side(raw, (size_t)n)))
-                continue;
-        }
+        /* only a packet whose tag verified counts: cleartext handshake types
+         * prove nothing */
+        if (h->pending_max && (pkt_type == POMPOM_PKT_ACCEPT || pkt_type == POMPOM_PKT_COOKIE))
+            continue;
 
         p->last_seen_ms = pp_now_ms();
 

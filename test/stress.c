@@ -31,6 +31,7 @@
 #include <time.h>
 #endif
 
+#include "pompom/blake3.h"
 #include "pompom/padlock.h"
 #include "pompom/cipher.h"
 #include "pompom/accel.h"
@@ -66,17 +67,17 @@ static int popcount_buf(const uint8_t *buf, size_t len) {
 
 static int test_avalanche_key(void) {
     /* 1-bit key difference should flip ~50% of output bits */
-    uint8_t key_a[8] = {0x01,0x23,0x45,0x67,0x89,0xAB,0xCD,0xEF};
-    uint8_t key_b[8] = {0x01,0x23,0x45,0x67,0x89,0xAB,0xCD,0xEE}; /* 1 bit diff */
-    uint8_t nonce[4] = {0xDE,0xAD,0xBE,0xEF};
+    uint8_t key_a[32] = {0x01,0x23,0x45,0x67,0x89,0xAB,0xCD,0xEF};
+    uint8_t key_b[32] = {0x01,0x23,0x45,0x67,0x89,0xAB,0xCD,0xEE}; /* 1 bit diff */
+    uint8_t nonce[16] = {0xDE,0xAD,0xBE,0xEF};
     uint8_t plain[64] = {0};
     uint8_t ct_a[64], ct_b[64];
 
     pompom_state_t st;
-    pompom_init(&st, key_a, nonce);
+    pompom_stream_init(&st, key_a, nonce);
     pompom_crypt(&st, plain, ct_a, 64);
 
-    pompom_init(&st, key_b, nonce);
+    pompom_stream_init(&st, key_b, nonce);
     pompom_crypt(&st, plain, ct_b, 64);
 
     /* XOR to find differing bits */
@@ -92,25 +93,25 @@ static int test_avalanche_key(void) {
 
 static int test_avalanche_plaintext(void) {
     /* 1-bit plaintext difference should flip ~50% of ciphertext bits */
-    uint8_t key[8] = {0x01,0x23,0x45,0x67,0x89,0xAB,0xCD,0xEF};
-    uint8_t nonce[4] = {0xDE,0xAD,0xBE,0xEF};
+    uint8_t key[32] = {0x01,0x23,0x45,0x67,0x89,0xAB,0xCD,0xEF};
+    uint8_t nonce[16] = {0xDE,0xAD,0xBE,0xEF};
     uint8_t plain_a[16] = {0};
     uint8_t plain_b[16] = {0x01, 0}; /* 1 bit diff in first byte */
     uint8_t ct_a[16], ct_b[16];
 
     pompom_state_t st;
-    pompom_init(&st, key, nonce);
+    pompom_stream_init(&st, key, nonce);
     pompom_crypt(&st, plain_a, ct_a, 16);
 
     /* Re-init to get same keystream */
-    pompom_init(&st, key, nonce);
+    pompom_stream_init(&st, key, nonce);
     pompom_crypt(&st, plain_b, ct_b, 16);
 
     /* For XOR cipher, ct_a ^ ct_b = plain_a ^ plain_b (only 1 bit differs).
      * This is expected — XOR ciphers don't diffuse plaintext.
      * Instead test that keystream itself has good distribution. */
     uint8_t ks[16];
-    pompom_init(&st, key, nonce);
+    pompom_stream_init(&st, key, nonce);
     pompom_block(&st, ks);
     int ones = popcount_buf(ks, 16);
     double ratio = (double)ones / (16 * 8);
@@ -121,26 +122,26 @@ static int test_avalanche_plaintext(void) {
 
 static int test_keystream_bias(void) {
     /* Generate 64KB of keystream, check bit frequency per position */
-    uint8_t key[8] = {0x42,0x42,0x42,0x42,0x42,0x42,0x42,0x42};
-    uint8_t nonce[4] = {0x01,0x02,0x03,0x04};
+    uint8_t key[32] = {0x42,0x42,0x42,0x42,0x42,0x42,0x42,0x42};
+    uint8_t nonce[16] = {0x01,0x02,0x03,0x04};
 
     pompom_state_t st;
-    pompom_init(&st, key, nonce);
+    pompom_stream_init(&st, key, nonce);
 
-    int bit_counts[128] = {0}; /* count of 1s per bit position in 16-byte blocks */
-    int blocks = 4096;
+    int bit_counts[512] = {0}; /* count of 1s per bit position in 64-byte blocks */
+    int blocks = 1024;
 
     for (int b = 0; b < blocks; b++) {
-        uint8_t ks[16];
+        uint8_t ks[64];
         pompom_block(&st, ks);
-        for (int i = 0; i < 16; i++)
+        for (int i = 0; i < 64; i++)
             for (int j = 0; j < 8; j++)
                 bit_counts[i * 8 + j] += (ks[i] >> j) & 1;
     }
 
     /* Each bit should be ~50% set (±10% tolerance) */
     int bad = 0;
-    for (int i = 0; i < 128; i++) {
+    for (int i = 0; i < 512; i++) {
         double ratio = (double)bit_counts[i] / blocks;
         if (ratio < 0.35 || ratio > 0.65)
             bad++;
@@ -150,18 +151,18 @@ static int test_keystream_bias(void) {
 
 static int test_no_keystream_cycle_short(void) {
     /* Verify keystream doesn't cycle within 1000 blocks */
-    uint8_t key[8] = {0xAA,0xBB,0xCC,0xDD,0xEE,0xFF,0x11,0x22};
-    uint8_t nonce[4] = {0x01,0x02,0x03,0x04};
+    uint8_t key[32] = {0xAA,0xBB,0xCC,0xDD,0xEE,0xFF,0x11,0x22};
+    uint8_t nonce[16] = {0x01,0x02,0x03,0x04};
 
     pompom_state_t st;
-    pompom_init(&st, key, nonce);
+    pompom_stream_init(&st, key, nonce);
 
-    uint8_t first[16], block[16];
+    uint8_t first[64], block[64];
     pompom_block(&st, first);
 
     for (int i = 1; i < 1000; i++) {
         pompom_block(&st, block);
-        if (memcmp(first, block, 16) == 0)
+        if (memcmp(first, block, 64) == 0)
             return 0; /* cycle detected! */
     }
     return 1;
@@ -169,19 +170,19 @@ static int test_no_keystream_cycle_short(void) {
 
 static int test_nonce_produces_different_stream(void) {
     /* Same key, different nonces → completely different keystream */
-    uint8_t key[8] = {0x01,0x23,0x45,0x67,0x89,0xAB,0xCD,0xEF};
-    uint8_t nonce_a[4] = {0x00,0x00,0x00,0x01};
-    uint8_t nonce_b[4] = {0x00,0x00,0x00,0x02};
-    uint8_t ks_a[16], ks_b[16];
+    uint8_t key[32] = {0x01,0x23,0x45,0x67,0x89,0xAB,0xCD,0xEF};
+    uint8_t nonce_a[16] = {0x00,0x00,0x00,0x01};
+    uint8_t nonce_b[16] = {0x00,0x00,0x00,0x02};
+    uint8_t ks_a[64], ks_b[64];
 
     pompom_state_t st;
-    pompom_init(&st, key, nonce_a);
+    pompom_stream_init(&st, key, nonce_a);
     pompom_block(&st, ks_a);
 
-    pompom_init(&st, key, nonce_b);
+    pompom_stream_init(&st, key, nonce_b);
     pompom_block(&st, ks_b);
 
-    return memcmp(ks_a, ks_b, 16) != 0;
+    return memcmp(ks_a, ks_b, 64) != 0;
 }
 
 static int test_lock_try_constant_time(void) {
@@ -225,12 +226,12 @@ static int test_lock_try_constant_time(void) {
  * ================================================================ */
 
 static int test_malformed_truncated_header(void) {
-    uint8_t key[8] = {0x01,0x23,0x45,0x67,0x89,0xAB,0xCD,0xEF};
+    uint8_t key[32] = {0x01,0x23,0x45,0x67,0x89,0xAB,0xCD,0xEF};
     pompom_session_t sess;
-    pompom_session_init(&sess, key);
+    pompom_session_init_key(&sess, key, 32);
 
     /* Try to decode a packet that's too short */
-    uint8_t garbage[5] = {0x50, 0x50, 0x02, 0x00, 0x01};
+    uint8_t garbage[5] = {0x50, 0x32, 0x02, 0x00, 0x01};
     uint8_t out[64];
     size_t outlen;
     uint8_t type;
@@ -239,9 +240,9 @@ static int test_malformed_truncated_header(void) {
 }
 
 static int test_malformed_bad_magic(void) {
-    uint8_t key[8] = {0};
+    uint8_t key[32] = {0};
     pompom_session_t sess;
-    pompom_session_init(&sess, key);
+    pompom_session_init_key(&sess, key, 32);
 
     /* Valid length but wrong magic */
     uint8_t pkt[POMPOM_HDR_SIZE + 4] = {0};
@@ -257,10 +258,10 @@ static int test_malformed_bad_magic(void) {
 }
 
 static int test_malformed_oversized_len(void) {
-    uint8_t key[8] = {0};
+    uint8_t key[32] = {0};
     pompom_session_t c, s;
-    pompom_session_init(&c, key);
-    pompom_session_init(&s, key);
+    pompom_session_init_key(&c, key, 32);
+    pompom_session_init_key(&s, key, 32);
 
     /* Do handshake */
     uint8_t hello[64], accept[64];
@@ -288,10 +289,10 @@ static int test_malformed_oversized_len(void) {
 static int test_bitflip_detected(void) {
     /* MAC negotiated (the default): a flipped ciphertext bit must be rejected, and the
      * session must still accept the genuine packet afterwards (no desync). */
-    uint8_t key[8] = {0x01,0x23,0x45,0x67,0x89,0xAB,0xCD,0xEF};
+    uint8_t key[32] = {0x01,0x23,0x45,0x67,0x89,0xAB,0xCD,0xEF};
     pompom_session_t c, s;
-    pompom_session_init(&c, key);
-    pompom_session_init(&s, key);
+    pompom_session_init_key(&c, key, 32);
+    pompom_session_init_key(&s, key, 32);
 
     uint8_t hello[64], accept[64];
     int hl = pompom_pkt_hello(&c, hello, sizeof(hello));
@@ -302,7 +303,7 @@ static int test_bitflip_detected(void) {
     uint8_t pkt[POMPOM_HDR_SIZE + 64], bad[POMPOM_HDR_SIZE + 64];
     int pl = pompom_pkt_encode(&c, POMPOM_PKT_DATA,
                                 (const uint8_t *)msg, 16, pkt, sizeof(pkt));
-    if (!c.mac_on || !s.mac_on || pl != POMPOM_HDR_SIZE + 16 + POMPOM_TAG_SIZE) return 0;
+    if (pl != POMPOM_HDR_SIZE + 16 + POMPOM_TAG_SIZE) return 0;
 
     uint8_t out[64];
     size_t outlen;
@@ -322,35 +323,13 @@ static int test_bitflip_detected(void) {
            outlen == 16 && memcmp(out, msg, 16) == 0;
 }
 
-static int test_bitflip_legacy_nomac(void) {
-    /* A peer that does not offer MAC (pre-MAC behaviour) still interoperates untagged */
-    uint8_t key[8] = {0x01,0x23,0x45,0x67,0x89,0xAB,0xCD,0xEF};
-    pompom_session_t c, s;
-    pompom_session_init(&c, key);
-    pompom_session_init(&s, key);
-    pompom_session_offer_mac(&c, 0);
-
-    uint8_t hello[64], accept[64];
-    int hl = pompom_pkt_hello(&c, hello, sizeof(hello));
-    int al = pompom_pkt_accept(&s, hello, (size_t)hl, accept, sizeof(accept));
-    pompom_pkt_finish(&c, accept, (size_t)al);
-    if (c.mac_on || s.mac_on) return 0;
-
-    uint8_t pkt[64], out[64], type;
-    size_t outlen;
-    int pl = pompom_pkt_encode(&c, POMPOM_PKT_DATA, (const uint8_t *)"legacy", 6, pkt, sizeof(pkt));
-    return pl == POMPOM_HDR_SIZE + 6 &&
-           pompom_pkt_decode(&s, pkt, (size_t)pl, &type, out, &outlen) == 0 &&
-           outlen == 6 && memcmp(out, "legacy", 6) == 0;
-}
-
 static int test_wrong_key_fails(void) {
-    uint8_t key_a[8] = {0x01,0x23,0x45,0x67,0x89,0xAB,0xCD,0xEF};
-    uint8_t key_b[8] = {0xFF,0xEE,0xDD,0xCC,0xBB,0xAA,0x99,0x88};
+    uint8_t key_a[32] = {0x01,0x23,0x45,0x67,0x89,0xAB,0xCD,0xEF};
+    uint8_t key_b[32] = {0xFF,0xEE,0xDD,0xCC,0xBB,0xAA,0x99,0x88};
 
     pompom_session_t c, s;
-    pompom_session_init(&c, key_a);
-    pompom_session_init(&s, key_b); /* different key! */
+    pompom_session_init_key(&c, key_a, 32);
+    pompom_session_init_key(&s, key_b, 32); /* different key! */
 
     uint8_t hello[64], accept[64];
     int hl = pompom_pkt_hello(&c, hello, sizeof(hello));
@@ -376,10 +355,10 @@ static int test_wrong_key_fails(void) {
 }
 
 static int test_sequence_skip_rejected(void) {
-    uint8_t key[8] = {0x01,0x23,0x45,0x67,0x89,0xAB,0xCD,0xEF};
+    uint8_t key[32] = {0x01,0x23,0x45,0x67,0x89,0xAB,0xCD,0xEF};
     pompom_session_t c, s;
-    pompom_session_init(&c, key);
-    pompom_session_init(&s, key);
+    pompom_session_init_key(&c, key, 32);
+    pompom_session_init_key(&s, key, 32);
 
     uint8_t hello[64], accept[64];
     int hl = pompom_pkt_hello(&c, hello, sizeof(hello));
@@ -412,10 +391,10 @@ static int test_sequence_skip_rejected(void) {
 
 static int test_handshake_hello_to_established(void) {
     /* Sending HELLO to an established session should not crash */
-    uint8_t key[8] = {0x01,0x23,0x45,0x67,0x89,0xAB,0xCD,0xEF};
+    uint8_t key[32] = {0x01,0x23,0x45,0x67,0x89,0xAB,0xCD,0xEF};
     pompom_session_t c, s;
-    pompom_session_init(&c, key);
-    pompom_session_init(&s, key);
+    pompom_session_init_key(&c, key, 32);
+    pompom_session_init_key(&s, key, 32);
 
     uint8_t hello[64], accept[64];
     int hl = pompom_pkt_hello(&c, hello, sizeof(hello));
@@ -424,7 +403,7 @@ static int test_handshake_hello_to_established(void) {
 
     /* Send another HELLO to the now-established server session */
     pompom_session_t c2;
-    pompom_session_init(&c2, key);
+    pompom_session_init_key(&c2, key, 32);
     uint8_t hello2[64];
     int h2l = pompom_pkt_hello(&c2, hello2, sizeof(hello2));
 
@@ -456,8 +435,8 @@ static int test_handshake_hello_to_established(void) {
 PP_NOOPT
 static int test_stress_bulk_encrypt_64mb(void) {
     /* Encrypt + decrypt 64MB, verify roundtrip */
-    uint8_t key[8] = {0x42,0x42,0x42,0x42,0x42,0x42,0x42,0x42};
-    uint8_t nonce[4] = {0x01,0x02,0x03,0x04};
+    uint8_t key[32] = {0x42,0x42,0x42,0x42,0x42,0x42,0x42,0x42};
+    uint8_t nonce[16] = {0x01,0x02,0x03,0x04};
     size_t sz = 64 * 1024 * 1024;
 
     uint8_t *plain = malloc(sz);
@@ -470,12 +449,12 @@ static int test_stress_bulk_encrypt_64mb(void) {
         plain[i] = (uint8_t)(i * 7 + 13);
 
     pompom_state_t enc, dec;
-    pompom_init(&enc, key, nonce);
+    pompom_stream_init(&enc, key, nonce);
     double t0 = now_sec();
     pompom_crypt(&enc, plain, ct, sz);
     double enc_time = now_sec() - t0;
 
-    pompom_init(&dec, key, nonce);
+    pompom_stream_init(&dec, key, nonce);
     t0 = now_sec();
     pompom_crypt(&dec, ct, pt, sz);
     double dec_time = now_sec() - t0;
@@ -491,13 +470,13 @@ static int test_stress_bulk_encrypt_64mb(void) {
 
 static int test_stress_rapid_sessions(void) {
     /* Create and tear down 1000 sessions rapidly */
-    uint8_t key[8] = {0xAA,0xBB,0xCC,0xDD,0xEE,0xFF,0x11,0x22};
+    uint8_t key[32] = {0xAA,0xBB,0xCC,0xDD,0xEE,0xFF,0x11,0x22};
 
     double t0 = now_sec();
     for (int i = 0; i < 1000; i++) {
         pompom_session_t c, s;
-        pompom_session_init(&c, key);
-        pompom_session_init(&s, key);
+        pompom_session_init_key(&c, key, 32);
+        pompom_session_init_key(&s, key, 32);
 
         uint8_t hello[64], accept[64];
         int hl = pompom_pkt_hello(&c, hello, sizeof(hello));
@@ -521,10 +500,10 @@ static int test_stress_rapid_sessions(void) {
 
 static int test_stress_message_burst(void) {
     /* Send 10K messages through a single session */
-    uint8_t key[8] = {0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08};
+    uint8_t key[32] = {0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08};
     pompom_session_t c, s;
-    pompom_session_init(&c, key);
-    pompom_session_init(&s, key);
+    pompom_session_init_key(&c, key, 32);
+    pompom_session_init_key(&s, key, 32);
 
     uint8_t hello[64], accept[64];
     int hl = pompom_pkt_hello(&c, hello, sizeof(hello));
@@ -597,10 +576,10 @@ static int test_stress_padlock_brute_26(void) {
  * ================================================================ */
 
 static int test_net_multi_client(void) {
-    uint8_t key[8] = {0x70,0x6F,0x6D,0x70,0x6F,0x6D,0x21,0x21};
+    uint8_t key[32] = {0x70,0x6F,0x6D,0x70,0x6F,0x6D,0x21,0x21};
     uint16_t port = 9910;
 
-    pompom_host_t *host = pompom_host_create(key, port);
+    pompom_host_t *host = pompom_host_create_key(key, 32, port);
     if (!host) return 0;
 
     pid_t pids[4];
@@ -609,7 +588,7 @@ static int test_net_multi_client(void) {
         if (pids[i] == 0) {
             /* Child: connect and send */
             usleep(50000 + i * 10000);
-            pompom_client_t *cli = pompom_client_connect(key, "127.0.0.1", port);
+            pompom_client_t *cli = pompom_client_connect_key(key, 32, "127.0.0.1", port, 0);
             if (!cli) _exit(1);
 
             char msg[32];
@@ -666,7 +645,7 @@ static int connect_many(pompom_host_t *host, const uint8_t key[8], uint16_t port
         if (pids[i] == 0) {
             close(fds[1]);
             usleep(20000 + i * 3000);
-            pompom_client_t *cli = pompom_client_connect(key, "127.0.0.1", port);
+            pompom_client_t *cli = pompom_client_connect_key(key, 32, "127.0.0.1", port, 0);
             char c;
             (void)!read(fds[0], &c, 1);      /* hold until parent closes the pipe */
             if (cli) pompom_client_destroy(cli);
@@ -695,10 +674,10 @@ static int connect_many(pompom_host_t *host, const uint8_t key[8], uint16_t port
 
 static int test_net_many_peers(void) {
     /* No built-in cap: 100 concurrent peers all admitted */
-    uint8_t key[8] = {0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08};
+    uint8_t key[32] = {0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08};
     uint16_t port = 9911;
 
-    pompom_host_t *host = pompom_host_create(key, port);
+    pompom_host_t *host = pompom_host_create_key(key, 32, port);
     if (!host) return 0;
     int peers = 0;
     int ok = connect_many(host, key, port, 100, &peers);
@@ -709,10 +688,10 @@ static int test_net_many_peers(void) {
 }
 
 static int test_net_max_peers_cap(void) {
-    uint8_t key[8] = {0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08};
+    uint8_t key[32] = {0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08};
     uint16_t port = 9912;
 
-    pompom_host_t *host = pompom_host_create(key, port);
+    pompom_host_t *host = pompom_host_create_key(key, 32, port);
     if (!host) return 0;
     pompom_host_set_max_peers(host, 10);
     int peers = 0;
@@ -725,15 +704,15 @@ static int test_net_max_peers_cap(void) {
 
 static int test_net_recv_truncates(void) {
     /* A 1000-byte payload into a 16-byte buffer must not write past it */
-    uint8_t key[8] = {0x11,0x22,0x33,0x44,0x55,0x66,0x77,0x88};
+    uint8_t key[32] = {0x11,0x22,0x33,0x44,0x55,0x66,0x77,0x88};
     uint16_t port = 9913;
-    pompom_host_t *host = pompom_host_create(key, port);
+    pompom_host_t *host = pompom_host_create_key(key, 32, port);
     if (!host) return 0;
 
     pid_t pid = fork();
     if (pid == 0) {
         usleep(30000);
-        pompom_client_t *cli = pompom_client_connect(key, "127.0.0.1", port);
+        pompom_client_t *cli = pompom_client_connect_key(key, 32, "127.0.0.1", port, 0);
         if (!cli) _exit(1);
         uint8_t big[1000];
         memset(big, 0x5A, sizeof(big));
@@ -767,32 +746,6 @@ static int test_net_recv_truncates(void) {
 static uint64_t xs64(uint64_t *s) {
     *s ^= *s << 13; *s ^= *s >> 7; *s ^= *s << 17;
     return *s;
-}
-
-static int test_side_init_asm_vs_ref(void) {
-    static const uint32_t edge[] = { 0, 1, 2, 0xFF, 0x100, 0x7FFFFFFF, 0x80000000u, 0xFFFFFFFFu };
-    uint64_t r = 0x9E3779B97F4A7C15ULL;
-    for (int i = 0; i < 20000; i++) {
-        uint8_t key[8], base[4], msg[37], ca[37], cb[37];
-        for (int k = 0; k < 8; k++) key[k] = (uint8_t)xs64(&r);
-        for (int k = 0; k < 4; k++) base[k] = (uint8_t)xs64(&r);
-        for (int k = 0; k < 37; k++) msg[k] = (uint8_t)xs64(&r);
-        uint32_t seq = i < 8 ? edge[i] : (uint32_t)xs64(&r);
-
-        pompom_state_t a, b;
-        memset(&a, 0, sizeof(a)); memset(&b, 0, sizeof(b));
-        pompom_side_init(&a, key, base, seq);
-        pompom_side_init_ref(&b, key, base, seq);
-        if (a.front != b.front || a.t != b.t || a.seed != b.seed ||
-            memcmp(a.lane, b.lane, 8) != 0) {
-            printf("    state mismatch at i=%d seq=%u\n", i, seq);
-            return 0;
-        }
-        pompom_crypt(&a, msg, ca, sizeof(msg));
-        pompom_crypt(&b, msg, cb, sizeof(msg));
-        if (memcmp(ca, cb, sizeof(ca)) != 0) return 0;
-    }
-    return 1;
 }
 
 static int test_replay_asm_vs_ref(void) {
@@ -848,9 +801,9 @@ static int test_sack_asm_vs_ref(void) {
 
 static int handshake_pair(pompom_session_t *c, pompom_session_t *s,
                           int c_side, int s_side) {
-    uint8_t key[8] = {0xC0,0xFF,0xEE,0x00,0x51,0xDE,0xCA,0xFE};
-    pompom_session_init(c, key);
-    pompom_session_init(s, key);
+    uint8_t key[32] = {0xC0,0xFF,0xEE,0x00,0x51,0xDE,0xCA,0xFE};
+    pompom_session_init_key(c, key, 32);
+    pompom_session_init_key(s, key, 32);
     if (c_side) pompom_session_offer_side(c);
     if (s_side) pompom_session_offer_side(s);
     uint8_t hello[64], accept[64];
@@ -1101,7 +1054,7 @@ static int test_side_forgery_keeps_seq(void) {
 
 static int test_main_forgery_no_desync(void) {
     pompom_session_t c, s;
-    if (!handshake_pair(&c, &s, 0, 0) || !c.mac_on || !s.mac_on) return 0;
+    if (!handshake_pair(&c, &s, 0, 0)) return 0;
 
     uint8_t pkt[64], forged[64], out[64], type;
     size_t outlen;
@@ -1142,18 +1095,28 @@ static int check_pattern(const uint8_t *p, size_t n) {
     return 1;
 }
 
-static const uint8_t dg_key[8] = {0x64,0x67,0x72,0x61,0x6D,0x21,0x21,0x21};
+static pompom_dgram_t *dg_connect(const uint8_t *key, const char *host, uint16_t port,
+                                  const pompom_dgram_config_t *cfg) {
+    pompom_dgram_t *d = pompom_dgram_connect_start(key, 32, host, port, cfg);
+    if (d && pompom_dgram_connect_poll(d, -1) != POMPOM_CONNECT_ESTABLISHED) {
+        pompom_dgram_destroy(d);
+        return NULL;
+    }
+    return d;
+}
+
+static const uint8_t dg_key[32] = {0x64,0x67,0x72,0x61,0x6D,0x21,0x21,0x21};
 
 static int test_dgram_split_and_classes(void) {
     uint16_t port = 9930;
     enum { BIG = 200000 };
-    pompom_dgram_t *d = pompom_dgram_host(dg_key, port, NULL);
+    pompom_dgram_t *d = pompom_dgram_host_key(dg_key, 32, port, NULL);
     if (!d) return 0;
 
     pid_t pid = fork();
     if (pid == 0) {
         usleep(30000);
-        pompom_dgram_t *cd = pompom_dgram_connect(dg_key, "127.0.0.1", port, NULL);
+        pompom_dgram_t *cd = dg_connect(dg_key, "127.0.0.1", port, NULL);
         if (!cd) _exit(2);
         static uint8_t big[BIG], small[3000], tiny[10];
         fill_pattern(big, sizeof(big));
@@ -1207,7 +1170,7 @@ static int test_dgram_split_and_classes(void) {
 
 static int test_dgram_priority_under_budget(void) {
     uint16_t port = 9931;
-    pompom_dgram_t *d = pompom_dgram_host(dg_key, port, NULL);
+    pompom_dgram_t *d = pompom_dgram_host_key(dg_key, 32, port, NULL);
     if (!d) return 0;
 
     pid_t pid = fork();
@@ -1216,7 +1179,7 @@ static int test_dgram_priority_under_budget(void) {
         pompom_dgram_config_t cfg;
         pompom_dgram_config_default(&cfg);
         cfg.init_rate = cfg.min_rate = cfg.max_rate = 100000;   /* fixed budget */
-        pompom_dgram_t *cd = pompom_dgram_connect(dg_key, "127.0.0.1", port, &cfg);
+        pompom_dgram_t *cd = dg_connect(dg_key, "127.0.0.1", port, &cfg);
         if (!cd) _exit(2);
         uint8_t msg[1400];
         /* bulk first, then high: high must still leave first */
@@ -1254,7 +1217,7 @@ static int test_dgram_priority_under_budget(void) {
 
 static int test_dgram_congestion_under_loss(void) {
     uint16_t port = 9932;
-    pompom_dgram_t *d = pompom_dgram_host(dg_key, port, NULL);
+    pompom_dgram_t *d = pompom_dgram_host_key(dg_key, 32, port, NULL);
     if (!d) return 0;
     int rep[2];
     if (pipe(rep) != 0) { pompom_dgram_destroy(d); return 0; }
@@ -1266,7 +1229,7 @@ static int test_dgram_congestion_under_loss(void) {
         pompom_dgram_config_t cfg;
         pompom_dgram_config_default(&cfg);
         cfg.sim_loss_ppm = 200000;                 /* 20% of outgoing packets vanish */
-        pompom_dgram_t *cd = pompom_dgram_connect(dg_key, "127.0.0.1", port, &cfg);
+        pompom_dgram_t *cd = dg_connect(dg_key, "127.0.0.1", port, &cfg);
         if (!cd) _exit(2);
         uint8_t msg[1000];
         pompom_dgram_msg_t m;
@@ -1320,7 +1283,7 @@ static int test_dgram_congestion_under_loss(void) {
 static int test_dgram_many_peers(void) {
     uint16_t port = 9933;
     enum { N = 80 };
-    pompom_dgram_t *d = pompom_dgram_host(dg_key, port, NULL);
+    pompom_dgram_t *d = pompom_dgram_host_key(dg_key, 32, port, NULL);
     if (!d) return 0;
     int hold[2];
     if (pipe(hold) != 0) { pompom_dgram_destroy(d); return 0; }
@@ -1331,7 +1294,7 @@ static int test_dgram_many_peers(void) {
         if (pids[i] == 0) {
             close(hold[1]);
             usleep(20000 + i * 2000);
-            pompom_dgram_t *cd = pompom_dgram_connect(dg_key, "127.0.0.1", port, NULL);
+            pompom_dgram_t *cd = dg_connect(dg_key, "127.0.0.1", port, NULL);
             if (!cd) _exit(2);
             char msg[16];
             int ml = snprintf(msg, sizeof(msg), "peer-%d", i);
@@ -1488,7 +1451,7 @@ static pid_t relay_spawn(const relay_cfg_t *cfg) {
     _exit(0);
 }
 
-static const uint8_t hs_key[8] = {0x68,0x73,0x68,0x61,0x6B,0x65,0x21,0x21};
+static const uint8_t hs_key[32] = {0x68,0x73,0x68,0x61,0x6B,0x65,0x21,0x21};
 
 /* Host loop in the parent: echo DATA until the child exits (or timeout). */
 static int host_echo_until_exit(pompom_host_t *host, pid_t child, double secs) {
@@ -1508,7 +1471,7 @@ static int host_echo_until_exit(pompom_host_t *host, pid_t child, double secs) {
 
 static int test_hs_retransmit(void) {
     uint16_t port = 9934, rport = 9944;
-    pompom_host_t *host = pompom_host_create(hs_key, port);
+    pompom_host_t *host = pompom_host_create_key(hs_key, 32, port);
     if (!host) return 0;
     relay_cfg_t rc = { rport, port, 1, 1, 0, 0, 5000 };   /* lose the first HELLO and the first ACCEPT */
     pid_t relay = relay_spawn(&rc);
@@ -1517,7 +1480,7 @@ static int test_hs_retransmit(void) {
     if (pid == 0) {
         usleep(50000);
         double t0 = now_sec();
-        pompom_client_t *c = pompom_client_connect(hs_key, "127.0.0.1", rport);
+        pompom_client_t *c = pompom_client_connect_key(hs_key, 32, "127.0.0.1", rport, 0);
         double dt = now_sec() - t0;
         if (!c) _exit(1);
         uint8_t buf[16];
@@ -1538,7 +1501,7 @@ static int test_hs_retransmit(void) {
 static int test_hs_nonblocking_many(void) {
     enum { N = 64 };
     uint16_t port = 9935;
-    pompom_host_t *host = pompom_host_create(hs_key, port);
+    pompom_host_t *host = pompom_host_create_key(hs_key, 32, port);
     if (!host) return 0;
 
     pid_t hp = fork();
@@ -1557,7 +1520,7 @@ static int test_hs_nonblocking_many(void) {
     double t0 = now_sec();
     int started = 0, max_poll_us = 0;
     for (int i = 0; i < N; i++) {
-        cs[i] = pompom_client_start(hs_key, 8, "127.0.0.1", port, 0);
+        cs[i] = pompom_client_start(hs_key, 32, "127.0.0.1", port, 0);
         if (cs[i]) started++;
     }
     double start_ms = (now_sec() - t0) * 1000;
@@ -1691,13 +1654,13 @@ static int host_pump_reply(pompom_host_t *h, int fd, uint8_t *reply, size_t rsz)
 
 static int raw_hello(uint8_t *out, size_t outsize) {
     pompom_session_t s;
-    pompom_session_init(&s, hs_key);
+    pompom_session_init_key(&s, hs_key, 32);
     return pompom_pkt_hello(&s, out, outsize);
 }
 
 static int test_cookie_stateless(void) {
     uint16_t port = 9937;
-    pompom_host_t *h = pompom_host_create(hs_key, port);
+    pompom_host_t *h = pompom_host_create_key(hs_key, 32, port);
     if (!h) return 0;
     pompom_host_set_cookie_mode(h, POMPOM_COOKIE_ALWAYS);
     int fd = udp_sock(), fd2 = udp_sock(), fd3 = udp_sock();
@@ -1804,7 +1767,7 @@ static int legit_clients(pompom_host_t *h, uint16_t port, int n, int *max_peers)
         pids[i] = fork();
         if (pids[i] == 0) {
             usleep(10000 + i * 5000);
-            pompom_client_t *c = pompom_client_connect(hs_key, "127.0.0.1", port);
+            pompom_client_t *c = pompom_client_connect_key(hs_key, 32, "127.0.0.1", port, 0);
             if (!c) _exit(1);
             uint8_t buf[16];
             pompom_client_send(c, (const uint8_t *)"legit", 5);
@@ -1836,7 +1799,7 @@ static int legit_clients(pompom_host_t *h, uint16_t port, int n, int *max_peers)
 
 static int test_cookie_flood(void) {
     uint16_t port = 9938;
-    pompom_host_t *h = pompom_host_create(hs_key, port);
+    pompom_host_t *h = pompom_host_create_key(hs_key, 32, port);
     if (!h) return 0;
 
     /* ALWAYS: a spoofed-HELLO flood allocates nothing and is never amplified */
@@ -1853,7 +1816,7 @@ static int test_cookie_flood(void) {
     int always_ok = sent == 150 && peers_after_flood == 0 && acc == 0 && rb <= hb && ok == 8 && maxp == 8;
 
     /* LOAD (default): allocation stops once the unknown-HELLO rate trips the limit */
-    h = pompom_host_create(hs_key, port);
+    h = pompom_host_create_key(hs_key, 32, port);
     if (!h) return 0;
     hb = rb = 0; acc = 0;
     sent = flood(h, port, 150, &hb, &rb, &acc);
@@ -1903,33 +1866,30 @@ static int side_roundtrip(pompom_session_t *a, pompom_session_t *b, const char *
 }
 
 static int state_eq(const pompom_state_t *a, const pompom_state_t *b) {
-    return a->front == b->front && a->t == b->t && a->seed == b->seed &&
-           memcmp(a->lane, b->lane, 8) == 0;
+    return memcmp(a->key, b->key, 32) == 0 && memcmp(a->nonce, b->nonce, 16) == 0 &&
+           a->block == b->block && a->generation == b->generation;
 }
 
 static int test_key32_session(void) {
     pompom_session_t c, s;
     if (!hs_pair_key(&c, &s, k32a, 32, k32a, 32, 1, 0)) return 0;
-    int flags_ok = c.mac_on && s.mac_on && c.side_on && s.side_on && c.key_len == 32;
+    int flags_ok = c.side_on && s.side_on;
     int rt = main_roundtrip(&c, &s, "c2s main") && main_roundtrip(&s, &c, "s2c main") &&
              side_roundtrip(&c, &s, "c2s side") && side_roundtrip(&s, &c, "s2c side");
 
-    /* offer_mac(0) cannot switch tags off with a 32-byte key */
+    /* one flipped PSK bit: the handshake completes (nothing is authenticated yet) but no packet verifies */
     pompom_session_t c2, s2;
-    pompom_session_init_key(&c2, k32a, 32);
-    pompom_session_offer_mac(&c2, 0);
-    int mac_forced = c2.mac_offer == 1;
-
-    /* one flipped PSK bit: handshake completes (nothing is authenticated yet) but no packet verifies */
     uint8_t kb[32];
     memcpy(kb, k32a, 32);
     kb[17] ^= 0x04;
     int mism = hs_pair_key(&c2, &s2, k32a, 32, kb, 32, 1, 0) &&
                !main_roundtrip(&c2, &s2, "x") && !side_roundtrip(&c2, &s2, "y") && s2.rx_seq == 1;
+    /* short keys are refused */
+    int short_refused = pompom_session_init_key(&c2, k32a, 8) != 0;
 
-    printf("    flags=%d roundtrips=%d mac_forced=%d mismatched-psk rejected=%d\n",
-           flags_ok, rt, mac_forced, mism);
-    return flags_ok && rt && mac_forced && mism;
+    printf("    flags=%d roundtrips=%d mismatched-psk rejected=%d 8-byte refused=%d\n",
+           flags_ok, rt, mism, short_refused);
+    return flags_ok && rt && mism && short_refused;
 }
 
 static int test_key32_kdf_binding(void) {
@@ -1942,28 +1902,29 @@ static int test_key32_kdf_binding(void) {
     uint8_t hello[64], accept[64];
     int hl = pompom_pkt_hello(&base, hello, sizeof(hello));
     int al = pompom_pkt_accept(&s, hello, (size_t)hl, accept, sizeof(accept));
-    if (al != POMPOM_HDR_SIZE + 16 || !(accept[3] & POMPOM_HS_KEY32)) return 0;
+    if (al != POMPOM_ACCEPT_MAX) return 0;
 
     pompom_session_t v[6];
     for (int i = 0; i < 6; i++) v[i] = base;
-    v[1].key32[31] ^= 0x01;                          /* last PSK byte */
-    v[2].key32[0]  ^= 0x80;                          /* first PSK byte */
+    v[1].psk[31] ^= 0x01;                            /* last PSK byte */
+    v[2].psk[0]  ^= 0x80;                            /* first PSK byte */
     v[3].hs_hello_flags ^= POMPOM_HS_SIDE;           /* offer as seen by the other end */
-    v[4].local_ext[11] ^= 0x01;                      /* nonce extension */
+    v[4].local_nonce[15] ^= 0x01;                    /* last nonce byte */
     for (int i = 0; i < 6; i++)
         if (pompom_pkt_finish(&v[i], accept, (size_t)al) != 0) return 0;
 
     int agree = state_eq(&v[0].tx, &s.rx) && state_eq(&v[0].rx, &s.tx) &&
-                memcmp(v[0].side_tx_key, s.side_rx_key, 8) == 0 &&
-                memcmp(v[0].side_tx_base, s.side_rx_base, 4) == 0;
-    int determ = state_eq(&v[5].tx, &v[0].tx) && memcmp(v[5].side_rx_key, v[0].side_rx_key, 8) == 0;
+                memcmp(v[0].side_tx_key, s.side_rx_key, 32) == 0 &&
+                memcmp(v[0].side_tx_base, s.side_rx_base, 16) == 0;
+    int determ = state_eq(&v[5].tx, &v[0].tx) && memcmp(v[5].side_rx_key, v[0].side_rx_key, 32) == 0;
     int changed = 0;
     for (int i = 1; i <= 4; i++)
         changed += !state_eq(&v[i].tx, &v[0].tx) && !state_eq(&v[i].rx, &v[0].rx) &&
-                   memcmp(v[i].side_tx_key, v[0].side_tx_key, 8) != 0;
+                   memcmp(v[i].side_tx_key, v[0].side_tx_key, 32) != 0;
     /* directions and channels never share a key */
-    int separated = memcmp(v[0].side_tx_key, v[0].side_rx_key, 8) != 0 &&
-                    !state_eq(&v[0].tx, &v[0].rx);
+    int separated = memcmp(v[0].side_tx_key, v[0].side_rx_key, 32) != 0 &&
+                    !state_eq(&v[0].tx, &v[0].rx) &&
+                    memcmp(v[0].tx.key, v[0].side_tx_key, 32) != 0;
 
     printf("    both ends agree=%d deterministic=%d inputs that change every key=%d/4 separated=%d\n",
            agree, determ, changed, separated);
@@ -1972,21 +1933,71 @@ static int test_key32_kdf_binding(void) {
 
 static int test_key32_downgrade(void) {
     pompom_session_t c, s;
-    /* stripping the side offer in transit: 32-byte keys diverge, 8-byte keys don't notice */
-    int k32_detects = hs_pair_key(&c, &s, k32a, 32, k32a, 32, 1, POMPOM_HS_SIDE) &&
-                      !c.side_on && !s.side_on && !main_roundtrip(&c, &s, "downgraded");
-    uint8_t k8[8];
-    memcpy(k8, k32a, 8);
-    int k8_blind = hs_pair_key(&c, &s, k8, 8, k8, 8, 1, POMPOM_HS_SIDE) &&
-                   main_roundtrip(&c, &s, "downgraded");
-    /* stripping MAC with a 32-byte key: refused outright */
-    int nomac_refused = !hs_pair_key(&c, &s, k32a, 32, k32a, 32, 0, POMPOM_HS_MAC);
-    /* mixed PSK sizes are refused in the handshake, both directions */
-    int mixed_refused = !hs_pair_key(&c, &s, k8, 8, k32a, 32, 0, 0) &&
-                        !hs_pair_key(&c, &s, k32a, 32, k8, 8, 0, 0);
-    printf("    side-strip: key32 detects=%d (key8 unaware=%d); mac-strip refused=%d; "
-           "mixed sizes refused=%d\n", k32_detects, k8_blind, nomac_refused, mixed_refused);
-    return k32_detects && k8_blind && nomac_refused && mixed_refused;
+    /* stripping the side offer in transit makes the two ends derive different keys */
+    int detects = hs_pair_key(&c, &s, k32a, 32, k32a, 32, 1, POMPOM_HS_SIDE) &&
+                  !c.side_on && !s.side_on && !main_roundtrip(&c, &s, "downgraded");
+    printf("    side-strip detected=%d\n", detects);
+    return detects;
+}
+
+/* ---- v2 stream and ratchet ---- */
+
+static int test_v2_stream_is_blake3(void) {
+    uint8_t key[32], nonce[16], a[640], b[640];
+    for (int i = 0; i < 32; i++) key[i] = (uint8_t)(i * 5 + 1);
+    for (int i = 0; i < 16; i++) nonce[i] = (uint8_t)(200 - i);
+    pompom_state_t st;
+    pompom_stream_init(&st, key, nonce);
+    pompom_blockN(&st, a, 10);
+    pompom_b3_keyed(key, nonce, 16, 0, b, sizeof(b));
+    return memcmp(a, b, sizeof(a)) == 0;
+}
+
+/* The v1 break: known plaintext handed out the cipher state. Here 1 MB of
+ * keystream must not contain any 8-byte run of the key. */
+static int test_v2_key_not_in_output(void) {
+    uint8_t key[32], nonce[16] = {0}, ks[4096];
+    for (int i = 0; i < 32; i++) key[i] = (uint8_t)(i * 37 + 11);
+    pompom_state_t st;
+    pompom_stream_init(&st, key, nonce);
+    for (int r = 0; r < 256; r++) {
+        pompom_blockN(&st, ks, 64);
+        for (size_t i = 0; i + 8 <= sizeof(ks); i++)
+            for (int k = 0; k <= 24; k += 8)
+                if (memcmp(ks + i, key + k, 8) == 0) return 0;
+    }
+    return 1;
+}
+
+/* Capture the receiver after packet 5: packets 1..5 stay closed, and every
+ * packet changes the key of the ones after it. */
+static int test_v2_ratchet(void) {
+    pompom_session_t c, s;
+    if (!hs_pair_key(&c, &s, k32a, 32, k32a, 32, 0, 0)) return 0;
+    uint8_t pkt[10][64], out[64], type;
+    int pl[10];
+    size_t ol;
+    uint8_t keys[11][32];
+    memcpy(keys[0], c.tx.key, 32);
+    for (int i = 0; i < 10; i++) {
+        pl[i] = pompom_pkt_encode(&c, POMPOM_PKT_DATA, (const uint8_t *)"same text", 9, pkt[i], 64);
+        memcpy(keys[i + 1], c.tx.key, 32);
+        for (int j = 0; j <= i; j++)
+            if (memcmp(keys[j], keys[i + 1], 32) == 0) return 0;
+    }
+    for (int i = 0; i < 5; i++)
+        if (pompom_pkt_decode(&s, pkt[i], (size_t)pl[i], &type, out, &ol) != 0) return 0;
+    pompom_session_t thief = s;
+    for (int i = 0; i < 5; i++) {
+        pompom_session_t t = thief;
+        t.rx_seq = (uint32_t)i + 1;       /* even with the counter wound back */
+        if (pompom_pkt_decode(&t, pkt[i], (size_t)pl[i], &type, out, &ol) == 0) return 0;
+    }
+    /* a receiver that processed different history cannot read packet 6 */
+    pompom_session_t other = s;
+    other.rx.key[0] ^= 1;
+    return pompom_pkt_decode(&other, pkt[5], (size_t)pl[5], &type, out, &ol) != 0 &&
+           pompom_pkt_decode(&s, pkt[5], (size_t)pl[5], &type, out, &ol) == 0;
 }
 
 static int test_key32_net(void) {
@@ -2034,7 +2045,7 @@ typedef struct {
 
 static int cc_delay_run(uint32_t delay_pct, uint16_t hport, uint16_t rport, cc_report_t *rep) {
     enum { BOTTLENECK = 200000 };
-    pompom_dgram_t *d = pompom_dgram_host(dg_key, hport, NULL);
+    pompom_dgram_t *d = pompom_dgram_host_key(dg_key, 32, hport, NULL);
     if (!d) return 0;
     relay_cfg_t rc = { rport, hport, 0, 0, BOTTLENECK, 4u << 20, 6000 };
     pid_t relay = relay_spawn(&rc);
@@ -2049,7 +2060,7 @@ static int cc_delay_run(uint32_t delay_pct, uint16_t hport, uint16_t rport, cc_r
         pompom_dgram_config_default(&cfg);
         cfg.init_rate = 64000;
         cfg.delay_pct = delay_pct;
-        pompom_dgram_t *cd = pompom_dgram_connect(dg_key, "127.0.0.1", rport, &cfg);
+        pompom_dgram_t *cd = dg_connect(dg_key, "127.0.0.1", rport, &cfg);
         if (!cd) _exit(2);
         cc_report_t r;
         memset(&r, 0, sizeof(r));
@@ -2122,17 +2133,17 @@ static int test_cc_delay_signal(void) {
  * ================================================================ */
 
 static int test_event_stream_roundtrip(void) {
-    uint8_t key[8] = {0x70,0x6F,0x6D,0x70,0x6F,0x6D,0x21,0x21};
+    uint8_t key[32] = {0x70,0x6F,0x6D,0x70,0x6F,0x6D,0x21,0x21};
     uint16_t port = 9920;
 
-    pompom_host_t *host = pompom_host_create(key, port);
+    pompom_host_t *host = pompom_host_create_key(key, 32, port);
     if (!host) return 0;
 
     pid_t pid = fork();
     if (pid == 0) {
         /* Child: client receives events */
         usleep(50000);
-        pompom_client_t *cli = pompom_client_connect(key, "127.0.0.1", port);
+        pompom_client_t *cli = pompom_client_connect_key(key, 32, "127.0.0.1", port, 0);
         if (!cli) _exit(1);
 
         uint16_t evt_type;
@@ -2164,10 +2175,10 @@ static int test_event_stream_roundtrip(void) {
 }
 
 static int test_pipe_file_transfer(void) {
-    uint8_t key[8] = {0x70,0x6F,0x6D,0x70,0x6F,0x6D,0x21,0x21};
+    uint8_t key[32] = {0x70,0x6F,0x6D,0x70,0x6F,0x6D,0x21,0x21};
     uint16_t port = 9921;
 
-    pompom_host_t *host = pompom_host_create(key, port);
+    pompom_host_t *host = pompom_host_create_key(key, 32, port);
     if (!host) return 0;
 
     /* Prepare test data: 32KB of patterned data */
@@ -2180,7 +2191,7 @@ static int test_pipe_file_transfer(void) {
     if (pid == 0) {
         /* Child: client sends file via pipe */
         usleep(50000);
-        pompom_client_t *cli = pompom_client_connect(key, "127.0.0.1", port);
+        pompom_client_t *cli = pompom_client_connect_key(key, 32, "127.0.0.1", port, 0);
         if (!cli) _exit(1);
 
         pompom_pipe_t *pipe = pompom_pipe_open(cli, "test.bin", datasz, POMPOM_PIPE_FLAG_FILE);
@@ -2230,8 +2241,8 @@ static int test_pipe_file_transfer(void) {
 }
 
 static int test_proxy_rule_management(void) {
-    uint8_t key[8] = {0};
-    pompom_host_t *host = pompom_host_create(key, 9922);
+    uint8_t key[32] = {0};
+    pompom_host_t *host = pompom_host_create_key(key, 32, 9922);
     if (!host) return 0;
 
     pompom_proxy_rule_t rule = { .target_port = 8080 };
@@ -2504,7 +2515,6 @@ int main(void) {
         { "PROTO",  "malformed: bad magic",            test_malformed_bad_magic },
         { "PROTO",  "malformed: oversized len field",  test_malformed_oversized_len },
         { "PROTO",  "bit-flip in ciphertext rejected", test_bitflip_detected },
-        { "PROTO",  "no-MAC peer still interoperates", test_bitflip_legacy_nomac },
         { "PROTO",  "wrong key → garbage",             test_wrong_key_fails },
         { "PROTO",  "out-of-order seq rejected",       test_sequence_skip_rejected },
         { "PROTO",  "HELLO to established session",    test_handshake_hello_to_established },
@@ -2522,7 +2532,6 @@ int main(void) {
         { "NET",    "recv truncates to bufsize",       test_net_recv_truncates },
 
         /* Side channel */
-        { "SIDE",   "side_init asm == C ref",          test_side_init_asm_vs_ref },
         { "SIDE",   "replay window asm == C ref",      test_replay_asm_vs_ref },
         { "SIDE",   "sack merge asm == C ref",         test_sack_asm_vs_ref },
         { "SIDE",   "loss + reorder + dup tolerated",  test_side_loss_reorder_dup },
@@ -2549,10 +2558,15 @@ int main(void) {
         { "COOKIE", "stateless: forged/moved/stale",   test_cookie_stateless },
         { "COOKIE", "spoofed HELLO flood, no alloc",   test_cookie_flood },
 
+        /* v2 stream */
+        { "V2",     "stream == BLAKE3 keyed output",  test_v2_stream_is_blake3 },
+        { "V2",     "key never appears in keystream", test_v2_key_not_in_output },
+        { "V2",     "ratchet: history stays closed",  test_v2_ratchet },
+
         /* 32-byte PSK */
         { "KEY32",  "session: roundtrips, bad PSK",    test_key32_session },
         { "KEY32",  "KDF binds PSK/nonces/flags",      test_key32_kdf_binding },
-        { "KEY32",  "flag strip / size mix refused",   test_key32_downgrade },
+        { "KEY32",  "flag strip detected",   test_key32_downgrade },
         { "KEY32",  "32-byte PSK over UDP",            test_key32_net },
 
         /* Bind address */

@@ -22,7 +22,7 @@
  *
  * Usage (host):
  *   pompom_dgram_config_t cfg; pompom_dgram_config_default(&cfg);
- *   pompom_dgram_t *d = pompom_dgram_host(key, 9900, &cfg);
+ *   pompom_dgram_t *d = pompom_dgram_host_key(key, 32, 9900, &cfg);
  *   pompom_dgram_msg_t m;
  *   while (running) {
  *       int n = pompom_dgram_recv(d, &m, buf, sizeof(buf), 50);
@@ -30,7 +30,7 @@
  *   }
  *
  * Usage (client):
- *   pompom_dgram_t *d = pompom_dgram_connect(key, "127.0.0.1", 9900, NULL);
+ *   pompom_dgram_t *d = pompom_dgram_connect_start(key, 32, "127.0.0.1", 9900, NULL);
  *   pompom_dgram_send(d, 0, POMPOM_DG_HIGH, state, len);
  *
  * Not thread-safe; one thread drives an endpoint. Call pompom_dgram_recv
@@ -91,10 +91,7 @@ typedef struct {
 
 void pompom_dgram_config_default(pompom_dgram_config_t *cfg);
 
-/* cfg may be NULL for defaults. 8-byte PSK (compatibility mode). */
-pompom_dgram_t *pompom_dgram_host(const uint8_t key[8], uint16_t port,
-                                  const pompom_dgram_config_t *cfg);
-/* 8- or 32-byte PSK (32 recommended; see pompom_host_create_key). */
+/* 32-byte PSK. */
 pompom_dgram_t *pompom_dgram_host_key(const uint8_t *key, size_t key_len, uint16_t port,
                                       const pompom_dgram_config_t *cfg);
 /* As pompom_dgram_host_key, listening on one address only (NULL = loopback);
@@ -102,8 +99,6 @@ pompom_dgram_t *pompom_dgram_host_key(const uint8_t *key, size_t key_len, uint16
 pompom_dgram_t *pompom_dgram_host_bind(const uint8_t *key, size_t key_len,
                                        const char *bind_addr, uint16_t port,
                                        const pompom_dgram_config_t *cfg);
-pompom_dgram_t *pompom_dgram_connect(const uint8_t key[8], const char *host,
-                                     uint16_t port, const pompom_dgram_config_t *cfg);
 void pompom_dgram_destroy(pompom_dgram_t *d);
 
 /*
@@ -112,7 +107,7 @@ void pompom_dgram_destroy(pompom_dgram_t *d);
  * pompom_dgram_service (both advance it). Messages sent before establishment
  * are QUEUED (subject to queue_bytes) and flushed once the side channel is up;
  * if the handshake fails, or the host does not grant the side channel, they are
- * discarded and recv/service return -1. key_len is 8 or 32. (Blocking with a
+ * discarded and recv/service return -1. key_len must be 32. (Blocking with a
  * 32-byte key: connect_start, then pompom_dgram_connect_poll(d, -1).)
  */
 pompom_dgram_t *pompom_dgram_connect_start(const uint8_t *key, size_t key_len, const char *host,

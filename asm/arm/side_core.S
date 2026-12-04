@@ -1,18 +1,10 @@
 /*
  * pompom side-channel primitives — ARM64 (aarch64)
  *
- * void pompom_side_init(pompom_state_t *st, const uint8_t key[8],
- *                       const uint8_t base[4], uint32_t seq)
- *   Bit-exact with pompom_init(st, key, base ^ BE32(seq)): seeds front/seed
- *   from the XOR of the nonce bytes, t from the big-endian nonce, lanes from
- *   the key, then runs the 4 warm-up blocks through pompom_blockN and wipes
- *   the discarded keystream.
- *
  * int  pompom_replay_check (const pompom_replay_t *w, uint32_t seq)
  * void pompom_replay_commit(pompom_replay_t *w, uint32_t seq)
  *   64-bit sliding replay window. Leaf routines, no stack.
  *
- * pompom_state_t:  front@0, lane@1 (8), t@12 (u32), seed@16
  * pompom_replay_t: top@0 (u32), bits@8 (u64)
  * (both asserted in src/side.c)
  */
@@ -25,37 +17,6 @@
 
     .text
     .p2align 2
-
-/* ---- per-packet state init ---- */
-    .globl SYM(pompom_side_init)
-SYM(pompom_side_init):
-    /* x0=st x1=key x2=base w3=seq */
-    ldr     w4, [x2]
-    rev     w4, w4                  /* base as big-endian u32 */
-    eor     w4, w4, w3              /* t = BE(nonce) */
-    str     w4, [x0, #12]
-
-    /* seed = n0 ^ n1 ^ n2 ^ n3 = byte-fold of t */
-    eor     w5, w4, w4, lsr #16
-    eor     w5, w5, w5, lsr #8
-    strb    w5, [x0]                /* front = seed */
-    strb    w5, [x0, #16]           /* seed */
-
-    ldr     x6, [x1]
-    stur    x6, [x0, #1]            /* lane[0..7] = key */
-
-    /* 4 warm-up blocks into a stack scratch, then wipe it */
-    stp     x29, x30, [sp, #-96]!
-    mov     x29, sp
-    add     x1, sp, #16
-    mov     w2, #4
-    bl      SYM(pompom_blockN)
-    stp     xzr, xzr, [sp, #16]
-    stp     xzr, xzr, [sp, #32]
-    stp     xzr, xzr, [sp, #48]
-    stp     xzr, xzr, [sp, #64]
-    ldp     x29, x30, [sp], #96
-    ret
 
 /* ---- replay window: check ---- */
     .globl SYM(pompom_replay_check)

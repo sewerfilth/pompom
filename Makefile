@@ -73,11 +73,6 @@ ifndef TOOLCHAIN
   endif
 endif
 
-# KEY32ONLY=1 builds a library that refuses the 8-byte compatibility mode
-ifdef KEY32ONLY
-  CFLAGS += -DPOMPOM_REQUIRE_KEY32
-endif
-
 # FUZZ=1: the instrumented build that `make fuzz` uses
 ifdef FUZZ
   CFLAGS += -g -O1 -Wno-error -fno-sanitize-recover=all -fsanitize=fuzzer-no-link,address,undefined
@@ -107,7 +102,7 @@ STRESS_BIN := $(BUILDDIR)/pompom_stress
 
 B3_BIN := $(BUILDDIR)/pompom_blake3
 
-.PHONY: all clean test stress examples blake3 key32only key32only-run fuzz fuzz-bins
+.PHONY: all clean test stress examples blake3 fuzz fuzz-bins
 
 all: $(TARGET)
 
@@ -156,16 +151,6 @@ $(BUILDDIR):
 
 clean:
 	rm -rf build/
-
-# The 32-byte-only build, in its own directory so the objects never mix
-key32only:
-	$(MAKE) ARCH=$(ARCH) BUILDDIR=build/$(ARCH)-key32 KEY32ONLY=1 key32only-run
-
-key32only-run: $(BUILDDIR)/pompom_key32only
-	./$<
-
-$(BUILDDIR)/pompom_key32only: test/key32only.c $(TARGET) | $(BUILDDIR)
-	$(CC) $(CFLAGS) -O2 -o $@ $< $(TARGET)
 
 # libFuzzer harnesses (clang, Linux). Then: ./build/<arch>-fuzz/fuzz_<name> <corpus dir>
 FUZZERS := codec dgram net

@@ -20,10 +20,10 @@ int main(int argc, char **argv) {
     if (argc > 2) port = (uint16_t)atoi(argv[2]);
 
     /* Same PSK as the host */
-    uint8_t key[8] = { 0x70,0x6F,0x6D,0x70,0x6F,0x6D,0x21,0x21 };
+    uint8_t key[32] = { 0x70,0x6F,0x6D,0x70,0x6F,0x6D,0x21,0x21 };
 
     printf("connecting to %s:%u...\n", host, port);
-    pompom_client_t *cli = pompom_client_connect(key, host, port);
+    pompom_client_t *cli = pompom_client_connect_key(key, 32, host, port, 0);
     if (!cli) {
         fprintf(stderr, "connection failed\n");
         return 1;

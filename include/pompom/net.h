@@ -13,7 +13,7 @@
  * Host (server)
  *
  * Usage:
- *   pompom_host_t *h = pompom_host_create(key, 9900);
+ *   pompom_host_t *h = pompom_host_create_key(key, 32, 9900);
  *   while (running) {
  *       uint32_t peer;
  *       int n = pompom_host_recv(h, &peer, buf, sizeof(buf), 1000);
@@ -28,13 +28,11 @@
 
 typedef struct pompom_host pompom_host_t;
 
-/* Bind a UDP host on the given port with an 8-byte pre-shared key (compatibility mode). */
-pompom_host_t *pompom_host_create(const uint8_t key[8], uint16_t port);
 
 /*
  * Bind with an 8- or 32-byte PSK. 32 bytes is recommended: session keys are then
  * derived per handshake and tags are mandatory (see pompom/proto.h). Clients must
- * use the same PSK size. Returns NULL on bad key_len, bind failure or a failure
+ * share the key. Returns NULL on bad key_len, bind failure or a failure
  * of the OS random source.
  */
 pompom_host_t *pompom_host_create_key(const uint8_t *key, size_t key_len, uint16_t port);
@@ -90,7 +88,7 @@ void pompom_host_offer_side(pompom_host_t *host);
 /*
  * HELLO cookies. A host that demands a cookie keeps no state for a HELLO from
  * an unknown address: it answers with a (smaller) COOKIE carrying
- *   Poly1305_r(family ‖ port ‖ addr ‖ HELLO nonce+ext ‖ epoch) + pompom_k(counter)
+ *   BLAKE3_keyed(family ‖ port ‖ addr ‖ HELLO nonce ‖ epoch ‖ counter)
  * and only allocates a peer when a HELLO echoes a valid cookie — proving the
  * client receives at its source address. Secrets rotate every
  * POMPOM_COOKIE_ROTATE_MS; the previous secret is still accepted, so a cookie
@@ -168,7 +166,7 @@ int pompom_host_peer_window(const pompom_host_t *host, uint32_t peer_id,
  * Client
  *
  * Usage:
- *   pompom_client_t *c = pompom_client_connect(key, "127.0.0.1", 9900);
+ *   pompom_client_t *c = pompom_client_connect_key(key, 32, "127.0.0.1", 9900, 0);
  *   pompom_client_send(c, data, len);
  *   int n = pompom_client_recv(c, buf, sizeof(buf), 5000);
  *   pompom_client_destroy(c);
@@ -176,7 +174,7 @@ int pompom_host_peer_window(const pompom_host_t *host, uint32_t peer_id,
  * connect() blocks until the handshake (HELLO → ACCEPT) completes. For an
  * event loop, use pompom_client_start() + pompom_client_handshake_poll():
  *
- *   pompom_client_t *c = pompom_client_start(key, 8, "127.0.0.1", 9900, 0);
+ *   pompom_client_t *c = pompom_client_start(key, 32, "127.0.0.1", 9900, 0);
  *   // add pompom_client_socket(c) to your poll set; when readable or on a
  *   // timer (HELLO is retransmitted from inside poll), call:
  *   switch (pompom_client_handshake_poll(c, 0)) { ... }
@@ -199,7 +197,7 @@ typedef struct pompom_client pompom_client_t;
 
 /*
  * Begin connecting without blocking: resolves host, sends the first HELLO and
- * returns. key_len is 8 (compatibility) or 32 (recommended). Returns NULL on
+ * returns. key_len must be 32. Returns NULL on
  * immediate failure (resolve, socket, bad arguments, random source).
  */
 pompom_client_t *pompom_client_start(const uint8_t *key, size_t key_len,
@@ -216,21 +214,11 @@ int pompom_client_handshake_poll(pompom_client_t *client, int timeout_ms);
 /* The UDP socket (int fd on POSIX, SOCKET on Windows) for poll/select/epoll. */
 intptr_t pompom_client_socket(const pompom_client_t *client);
 
-/*
- * Connect to a pompom host. Blocks until the handshake completes
- * (pompom_client_start + pompom_client_handshake_poll(c, -1)).
- * Returns NULL on failure (timeout, network error).
- */
-pompom_client_t *pompom_client_connect(const uint8_t key[8],
-                                       const char *host, uint16_t port);
 
 /* Blocking connect with an 8- or 32-byte PSK and POMPOM_CLIENT_* flags. */
 pompom_client_t *pompom_client_connect_key(const uint8_t *key, size_t key_len,
                                            const char *host, uint16_t port, uint32_t flags);
 
-/* Connect and offer the side channel. Check pompom_client_side() for the outcome. */
-pompom_client_t *pompom_client_connect_side(const uint8_t key[8],
-                                            const char *host, uint16_t port);
 
 /* Destroy client, close socket. */
 void pompom_client_destroy(pompom_client_t *client);

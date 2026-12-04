@@ -134,16 +134,6 @@ pompom_client_t *pompom_client_connect_key(const uint8_t *key, size_t key_len,
     return client_connect(key, key_len, host, port, flags);
 }
 
-pompom_client_t *pompom_client_connect(const uint8_t key[8],
-                                       const char *host, uint16_t port) {
-    return client_connect(key, 8, host, port, 0);
-}
-
-pompom_client_t *pompom_client_connect_side(const uint8_t key[8],
-                                            const char *host, uint16_t port) {
-    return client_connect(key, 8, host, port, POMPOM_CLIENT_SIDE);
-}
-
 void pompom_client_destroy(pompom_client_t *c) {
     if (!c) return;
 

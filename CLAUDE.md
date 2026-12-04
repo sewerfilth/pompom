@@ -2,7 +2,7 @@
 
 ## What this is
 
-8-lane SIMD stream cipher + authenticated, encrypted UDP protocol library for MoeNix's networking
+Rolling stream cipher + authenticated, encrypted UDP protocol library for MoeNix's networking
 stack. Replaces OpenSSL/TLS entirely — pompom IS the security layer; TLS is not used in the runtime
 image and openssl is not shipped. No external dependencies; pure C11 + asm (arm64, x86_64, i686)
 with C fallbacks.
@@ -10,42 +10,39 @@ with C fallbacks.
 Build output: `libpompom.a` + public headers under `include/pompom/`. See `pp-README.md` for the
 full protocol description.
 
-**Performance:** ~188 MB/s symmetric throughput (arm64). Handshake on the wire: HELLO 46 B +
-ACCEPT 26 B (32-byte PSK), plus COOKIE 30 B + a second HELLO when the host demands a cookie.
-
 ## Cipher and protocol design (as implemented)
 
-**Pre-shared key:** 32 bytes recommended (`pompom_host_create_key`, `pompom_client_connect_key`,
-`pompom_session_init_key`). Per session, the PSK + both 16-byte handshake nonces + both handshake
-flag bytes are absorbed into a 96-bit chaining value over `pompom_init`, and the main tx/rx lane
-keys and side-channel keys are derived from it under distinct labels (`derive_session` in
-`src/proto.c`). Not a 256-bit construction: a session is as strong as pompom under one 8-byte lane
-key. **8-byte PSK** is a compatibility mode (the PSK is every session's lane key; 4-byte nonces;
-handshake flags not bound, so MAC can be stripped). Both ends must use the same PSK size.
+**Version:** v2 (wire magic `P2`). v2 does not interoperate with v1, and the v1 cipher was broken:
+16 bytes of known plaintext gave up its state.
 
-**Cipher:** 8 lanes, 16-byte keystream blocks, XOR stream (`src/cipher.c`, `asm/*/blockn.*`,
-`cascade_simd.*`). Unauthenticated by itself. Do not change the core algorithm.
+**Pre-shared key:** 32 random bytes, the only key size. `pompom_key_id` derives a 16-byte upper id
+from it that is safe to show. Per session, the key, both 16-byte handshake nonces and both flag
+bytes go through BLAKE3 key derivation to give the per-direction keys.
 
-**Authentication:** Poly1305 (RFC 8439) one-time authenticator, encrypt-then-MAC. Each packet's
-first 32 keystream bytes are its Poly1305 key; tag = Poly1305(header ‖ 0^6 ‖ ciphertext). Side
-packets are always tagged; main-channel tags are negotiated with `POMPOM_HS_MAC` (default on,
-mandatory with a 32-byte PSK). Receivers verify before decrypting or committing any state.
+**Cipher:** keystream is BLAKE3 keyed-mode output of the stream nonce, in 64-byte blocks
+(`src/cipher.c`). BLAKE3 is written in-tree: C reference plus asm compression on arm64 and x86_64
+(`asm/*/b3_core.*`), checked against the official vectors (`make blake3`).
+
+**Rolling:** after each main-channel packet both ends replace the direction's key with a one-way
+function of the old key and that packet's tag (`pompom_ratchet`). Side-channel keys do not ratchet.
+
+**Authentication:** Poly1305, encrypt-then-MAC, on every encrypted packet. The head of a packet's
+first keystream block is its one-time key. Receivers verify before decrypting or committing state.
 
 **Wire frame format:**
 ```
-[10 bytes: header]  magic:2 "PP" | type:1 | flag:1 | seq:4 | len:2   (big-endian)
+[10 bytes: header]  magic:2 "P2" | type:1 | flag:1 | seq:4 | len:2   (big-endian)
 [N bytes:  ciphertext]           N <= 1444 (POMPOM_MAX_PAYLOAD)
-[16 bytes: Poly1305 tag]         side packets always; main when negotiated
+[16 bytes: Poly1305 tag]
 ```
-Main channel is lockstep (one rolling state per direction, `seq == rx_seq`); the optional side
-channel is loss-tolerant (per-packet state from `side_key`, `base ^ seq`, 64-packet replay window).
 
-**Handshake:** HELLO(nonce ‖ ext ‖ cookie) → [COOKIE → HELLO] → ACCEPT(nonce [‖ ext]), all
-cleartext. Non-blocking client state machine with HELLO retransmit; stateless HELLO cookies
-(`pompom_host_set_cookie_mode`: OFF / LOAD default / ALWAYS) so spoofed HELLOs allocate nothing.
+**Handshake:** HELLO(nonce:16 ‖ cookie:20) → [COOKIE → HELLO] → ACCEPT(nonce:16), cleartext.
 
-Single cipher only — no cipher negotiation. Handshake flag bits negotiate features (side channel,
-MAC, cookie capability, key size), not algorithms.
+**Limits:** someone holding the pre-shared key and a recorded handshake can derive that session
+(no key exchange, so no protection after the key leaks). The WAL stores a live key; restoring an
+old entry on a sender repeats keystream. v2 has had no independent review.
+
+There is one cipher and no negotiation. The 8-lane cascade remains only in the padlock API.
 
 ## Core rules
 
@@ -93,8 +90,8 @@ int pompom_pkt_hello / pompom_pkt_accept / pompom_pkt_finish / pompom_pkt_encode
 /* dgram.h — priority classes, fragmentation, congestion control over the side channel */
 /* mac.h — Poly1305;  side.h — side-channel primitives;  stream.h — events, pipes */
 ```
-8-byte compatibility entry points remain (`pompom_host_create`, `pompom_client_connect`,
-`pompom_session_init`, `pompom_dgram_host`, `pompom_dgram_connect`).
+The v1 8-byte entry points are gone. `pompom_init` became `pompom_stream_init` (32-byte key,
+16-byte nonce) and `POMPOM_BLOCK_SIZE` is now 64.
 
 ## MoeNix consumers
 
@@ -123,7 +120,7 @@ Requires TWO distinct compromises to breach: session key + ecosystem PSK. Mismat
 - `L:\system\etc\moe\registry.toml` — alt-root TLD authority + domain registry
 
 **Dev defaults:**
-- Dev pompom PSK: `5005506050046005` (16 hex chars = 8 bytes → 8-byte compatibility mode)
+- Dev pompom PSK: must now be 32 bytes (the old 8-byte dev key no longer works)
 - Dev ecosystem key: `0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef`
 - Dev upstream: `10.0.2.2:9953` (QEMU host-side `tools/pompom-dns-upstream`)
 
@@ -135,6 +132,7 @@ Requires TWO distinct compromises to breach: session key + ecosystem PSK. Mismat
 
 make                                          # native build (arm64 → build/arm/)
 make test                                     # test/bench.c unit tests + bench
+make blake3                                   # official vectors + asm vs C reference
 make stress                                   # test/stress.c stress + pentests (UDP ports 9910–9944)
 make ARCH=x86_64 CC="cc -arch x86_64" stress  # x86_64 (nasm) under Rosetta on macOS
 ```
@@ -146,11 +144,12 @@ Build cache path used by MoeNix: `build/.cache/pompom/libpompom.a` + `build/.cac
 ## Repo layout
 
 - `include/pompom/` — public headers (`net.h`, `proto.h`, `mac.h`, `side.h`, `dgram.h`, `cipher.h`, …)
-- `src/cipher.c` — cipher core dispatch; `asm/<arch>/blockn.*`, `cascade_simd.*` — SIMD core
+- `src/cipher.c` — rolling stream; `src/blake3.c` + `asm/<arch>/b3_core.*` — BLAKE3
+- `asm/<arch>/cascade_simd.*` — 8-lane cascade (padlock API only)
 - `src/proto.c` — packet codec, tags, handshake, key derivation
 - `src/mac.c` + `asm/<arch>/mac_core.*` — Poly1305
 - `src/side.c` + `asm/<arch>/side_core.*` — side-channel primitives
 - `src/host.c`, `src/client.c` — UDP host (peers, cookies) / client (handshake state machine)
 - `src/dgram.c` — datagram mode; `src/event.c`, `src/pipe.c` — streams
-- `test/stress.c`, `test/bench.c` — tests
+- `test/stress.c`, `test/bench.c`, `test/blake3_test.c` — tests
 - `Makefile` — primary build (asm and C objects share `build/<arch>/<name>.o`: keep names distinct)

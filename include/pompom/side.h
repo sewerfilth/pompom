@@ -15,10 +15,10 @@
  * reordering and duplication cost nothing; a sliding replay window
  * rejects duplicates and stale packets.
  *
- * The hot-path pieces (per-packet state init, replay window) are asm
+ * The hot-path pieces (replay window, selective-ack merge) are asm
  * on arm64 and x86_64 (asm/<arch>/side_core.*), with a C reference that is
  * always built (the *_ref functions) and used as the fallback on every
- * other target. The cipher core is not touched.
+ * other target.
  * ================================================================ */
 
 /* 64-packet sliding replay window. bit i of `bits` = (top - i) seen. */
@@ -30,32 +30,17 @@ typedef struct {
 
 #define POMPOM_REPLAY_WINDOW 64
 
-/*
- * Seed a per-packet cipher state. Bit-exact with
- *   pompom_init(st, key, base ^ BE32(seq))
- * (including its 4 warm-up blocks).
- */
+/* Per-packet state: stream (key, base) with BE32(seq) XORed into the
+ * last four nonce bytes. */
 void pompom_side_init(pompom_state_t *st,
-                      const uint8_t key[POMPOM_CIPHER_LANES],
-                      const uint8_t base[4], uint32_t seq);
+                      const uint8_t key[POMPOM_KEY_SIZE],
+                      const uint8_t base[POMPOM_NONCE_SIZE], uint32_t seq);
 
 /* 1 if seq is fresh (not seen, not older than the window), else 0. seq 0 is never fresh. */
 int  pompom_replay_check(const pompom_replay_t *w, uint32_t seq);
 
 /* Mark seq as seen, sliding the window forward if seq is newest. */
 void pompom_replay_commit(pompom_replay_t *w, uint32_t seq);
-
-/*
- * Derive a side-channel key + nonce base from the session key.
- * One pompom block from pompom_side_init(key, nonce, label):
- * ks[0..7] → side_key, ks[8..11] → side_base.
- * `label` must be non-zero and not 0xFFFFFFFF (keeps the derivation
- * state off the main channel's c2s/s2c nonces).
- */
-void pompom_side_derive(const uint8_t key[POMPOM_CIPHER_LANES],
-                        const uint8_t nonce[4], uint32_t label,
-                        uint8_t side_key[POMPOM_CIPHER_LANES],
-                        uint8_t side_base[4]);
 
 /*
  * Selective-ack scoreboard (sender side). The receiver echoes its replay
@@ -85,9 +70,6 @@ int pompom_sack_merge(pompom_sack_t *s, uint32_t rtop, uint64_t rbits,
 /* C references (always built; tests check the asm against these). */
 int  pompom_sack_merge_ref(pompom_sack_t *s, uint32_t rtop, uint64_t rbits,
                            uint64_t *newly_acked, uint64_t *newly_lost);
-void pompom_side_init_ref(pompom_state_t *st,
-                          const uint8_t key[POMPOM_CIPHER_LANES],
-                          const uint8_t base[4], uint32_t seq);
 int  pompom_replay_check_ref(const pompom_replay_t *w, uint32_t seq);
 void pompom_replay_commit_ref(pompom_replay_t *w, uint32_t seq);
 

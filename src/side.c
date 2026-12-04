@@ -6,22 +6,19 @@
  * The asm in asm/arm/side_core.S and asm/x86_64/side_core.asm hard-codes these
  * offsets. Fail the build rather than silently desync.
  */
-_Static_assert(offsetof(pompom_state_t, front) == 0,  "state.front offset");
-_Static_assert(offsetof(pompom_state_t, lane)  == 1,  "state.lane offset");
-_Static_assert(offsetof(pompom_state_t, t)     == 12, "state.t offset");
-_Static_assert(offsetof(pompom_state_t, seed)  == 16, "state.seed offset");
 _Static_assert(offsetof(pompom_replay_t, top)  == 0,  "replay.top offset");
 _Static_assert(offsetof(pompom_replay_t, bits) == 8,  "replay.bits offset");
 
 /* ---- C references ---- */
 
-void pompom_side_init_ref(pompom_state_t *st,
-                          const uint8_t key[POMPOM_CIPHER_LANES],
-                          const uint8_t base[4], uint32_t seq) {
-    uint8_t nonce[4];
+void pompom_side_init(pompom_state_t *st,
+                      const uint8_t key[POMPOM_KEY_SIZE],
+                      const uint8_t base[POMPOM_NONCE_SIZE], uint32_t seq) {
+    uint8_t nonce[POMPOM_NONCE_SIZE];
+    memcpy(nonce, base, sizeof(nonce));
     for (int i = 0; i < 4; i++)
-        nonce[i] = base[i] ^ (uint8_t)(seq >> (24 - 8 * i));
-    pompom_init(st, key, nonce);
+        nonce[POMPOM_NONCE_SIZE - 4 + i] ^= (uint8_t)(seq >> (24 - 8 * i));
+    pompom_stream_init(st, key, nonce);
 }
 
 int pompom_replay_check_ref(const pompom_replay_t *w, uint32_t seq) {
@@ -80,11 +77,6 @@ int pompom_sack_merge(pompom_sack_t *s, uint32_t rtop, uint64_t rbits,
                       uint64_t *newly_acked, uint64_t *newly_lost) {
     return pompom_sack_merge_ref(s, rtop, rbits, newly_acked, newly_lost);
 }
-void pompom_side_init(pompom_state_t *st,
-                      const uint8_t key[POMPOM_CIPHER_LANES],
-                      const uint8_t base[4], uint32_t seq) {
-    pompom_side_init_ref(st, key, base, seq);
-}
 int pompom_replay_check(const pompom_replay_t *w, uint32_t seq) {
     return pompom_replay_check_ref(w, seq);
 }
@@ -92,17 +84,3 @@ void pompom_replay_commit(pompom_replay_t *w, uint32_t seq) {
     pompom_replay_commit_ref(w, seq);
 }
 #endif
-
-void pompom_side_derive(const uint8_t key[POMPOM_CIPHER_LANES],
-                        const uint8_t nonce[4], uint32_t label,
-                        uint8_t side_key[POMPOM_CIPHER_LANES],
-                        uint8_t side_base[4]) {
-    pompom_state_t st;
-    uint8_t ks[POMPOM_BLOCK_SIZE];
-    pompom_side_init(&st, key, nonce, label);
-    pompom_blockN(&st, ks, 1);
-    memcpy(side_key, ks, POMPOM_CIPHER_LANES);
-    memcpy(side_base, ks + POMPOM_CIPHER_LANES, 4);
-    memset(&st, 0, sizeof(st));
-    memset(ks, 0, sizeof(ks));
-}

@@ -4,45 +4,46 @@
 #include <stdint.h>
 #include <stddef.h>
 
-#define POMPOM_CIPHER_LANES 8
-#define POMPOM_BLOCK_SIZE   16
+/* ================================================================
+ * pompom v2 rolling stream
+ *
+ * Keystream = BLAKE3 keyed-mode output of the 16-byte nonce, read in
+ * 64-byte blocks. The key is only ever an input to the compression
+ * function: no part of it appears in the output.
+ *
+ * "Rolling": pompom_ratchet replaces the key with a one-way function
+ * of the old key and a receipt (for a packet, its tag). The old key is
+ * gone, so a state captured later does not open earlier traffic.
+ * ================================================================ */
+
+#define POMPOM_KEY_SIZE    32
+#define POMPOM_NONCE_SIZE  16
+#define POMPOM_BLOCK_SIZE  64
 
 typedef struct {
-    uint8_t  front;
-    uint8_t  lane[POMPOM_CIPHER_LANES];
-    uint32_t t;
-    uint8_t  seed;
+    uint8_t  key[POMPOM_KEY_SIZE];
+    uint8_t  nonce[POMPOM_NONCE_SIZE];
+    uint64_t block;        /* next keystream block under this key */
+    uint64_t generation;   /* ratchets so far */
 } pompom_state_t;
 
-/*
- * Initialize cipher state from a key and nonce.
- * key:   POMPOM_CIPHER_LANES bytes  (seeds the 8 lanes)
- * nonce: 4 bytes                    (seeds front + initial time offset)
- */
-void pompom_init(pompom_state_t *st,
-                 const uint8_t key[POMPOM_CIPHER_LANES],
-                 const uint8_t nonce[4]);
+/* A (key, nonce) pair must never be used for two different messages. */
+void pompom_stream_init(pompom_state_t *st,
+                        const uint8_t key[POMPOM_KEY_SIZE],
+                        const uint8_t nonce[POMPOM_NONCE_SIZE]);
 
 /*
- * Encrypt or decrypt `len` bytes in place.
- * Processes full 16-byte blocks, then handles any trailing partial block.
- * Same function for both directions (XOR is its own inverse).
+ * Encrypt or decrypt `len` bytes (XOR; unauthenticated on its own).
+ * A trailing partial block consumes a whole block.
  */
 void pompom_crypt(pompom_state_t *st,
                   const uint8_t *in, uint8_t *out, size_t len);
 
-/*
- * Advance state by one block step and extract a 16-byte keystream block.
- * Used internally by pompom_crypt; exposed for testing / diagnostics.
- */
+/* One keystream block, or several. */
 void pompom_block(pompom_state_t *st, uint8_t ks[POMPOM_BLOCK_SIZE]);
-
-/*
- * Batched keystream generator (asm). Writes nblocks * POMPOM_BLOCK_SIZE bytes
- * to ks, advancing st, keeping the cipher state and cascade constants resident
- * across all blocks. Bit-exact with calling pompom_block() nblocks times
- * (verified in test/blockn_equiv.c). Used by pompom_crypt for the bulk path.
- */
 void pompom_blockN(pompom_state_t *st, uint8_t *ks, uint32_t nblocks);
+
+/* key = H_key(generation, block, nonce, receipt); block restarts at 0. */
+void pompom_ratchet(pompom_state_t *st, const void *receipt, size_t len);
 
 #endif

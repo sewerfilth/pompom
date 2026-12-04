@@ -40,8 +40,8 @@ static double now_sec(void) {
  * ================================================================ */
 
 static int test_roundtrip(void) {
-    uint8_t key[8]   = {0x01,0x23,0x45,0x67,0x89,0xAB,0xCD,0xEF};
-    uint8_t nonce[4] = {0xDE,0xAD,0xBE,0xEF};
+    uint8_t key[32]   = {0x01,0x23,0x45,0x67,0x89,0xAB,0xCD,0xEF};
+    uint8_t nonce[16] = {0xDE,0xAD,0xBE,0xEF};
 
     const char *plain = "pompom rolling block cipher test message!!";
     size_t len = strlen(plain);
@@ -50,10 +50,10 @@ static int test_roundtrip(void) {
     uint8_t *pt = malloc(len);
 
     pompom_state_t enc, dec;
-    pompom_init(&enc, key, nonce);
+    pompom_stream_init(&enc, key, nonce);
     pompom_crypt(&enc, (const uint8_t *)plain, ct, len);
 
-    pompom_init(&dec, key, nonce);
+    pompom_stream_init(&dec, key, nonce);
     pompom_crypt(&dec, ct, pt, len);
 
     int ok = (memcmp(pt, plain, len) == 0);
@@ -81,13 +81,13 @@ static int test_padlock_wrong(void) {
 }
 
 static int test_ct_nontrivial(void) {
-    uint8_t key[8]   = {0x01,0x23,0x45,0x67,0x89,0xAB,0xCD,0xEF};
-    uint8_t nonce[4] = {0xDE,0xAD,0xBE,0xEF};
+    uint8_t key[32]   = {0x01,0x23,0x45,0x67,0x89,0xAB,0xCD,0xEF};
+    uint8_t nonce[16] = {0xDE,0xAD,0xBE,0xEF};
     uint8_t plain[16] = {0};
     uint8_t ct[16];
 
     pompom_state_t st;
-    pompom_init(&st, key, nonce);
+    pompom_stream_init(&st, key, nonce);
     pompom_crypt(&st, plain, ct, 16);
 
     int nonzero = 0;
@@ -97,33 +97,33 @@ static int test_ct_nontrivial(void) {
 }
 
 static int test_different_keys_differ(void) {
-    uint8_t key_a[8] = {0x01,0x23,0x45,0x67,0x89,0xAB,0xCD,0xEF};
-    uint8_t key_b[8] = {0x01,0x23,0x45,0x67,0x89,0xAB,0xCD,0xEE};
-    uint8_t nonce[4] = {0x00,0x00,0x00,0x01};
+    uint8_t key_a[32] = {0x01,0x23,0x45,0x67,0x89,0xAB,0xCD,0xEF};
+    uint8_t key_b[32] = {0x01,0x23,0x45,0x67,0x89,0xAB,0xCD,0xEE};
+    uint8_t nonce[16] = {0x00,0x00,0x00,0x01};
     uint8_t plain[16] = {0};
     uint8_t ct_a[16], ct_b[16];
 
     pompom_state_t st;
-    pompom_init(&st, key_a, nonce);
+    pompom_stream_init(&st, key_a, nonce);
     pompom_crypt(&st, plain, ct_a, 16);
 
-    pompom_init(&st, key_b, nonce);
+    pompom_stream_init(&st, key_b, nonce);
     pompom_crypt(&st, plain, ct_b, 16);
 
     return memcmp(ct_a, ct_b, 16) != 0;
 }
 
 static int test_no_keystream_reuse(void) {
-    uint8_t key[8]   = {0x01,0x23,0x45,0x67,0x89,0xAB,0xCD,0xEF};
-    uint8_t nonce[4] = {0x00,0x00,0x00,0x01};
-    uint8_t ks1[16], ks2[16];
+    uint8_t key[32]   = {0x01,0x23,0x45,0x67,0x89,0xAB,0xCD,0xEF};
+    uint8_t nonce[16] = {0x00,0x00,0x00,0x01};
+    uint8_t ks1[64], ks2[64];
 
     pompom_state_t st;
-    pompom_init(&st, key, nonce);
+    pompom_stream_init(&st, key, nonce);
     pompom_block(&st, ks1);
     pompom_block(&st, ks2);
 
-    return memcmp(ks1, ks2, 16) != 0;
+    return memcmp(ks1, ks2, 64) != 0;
 }
 
 static int test_cascade_matches_scalar(void) {
@@ -197,16 +197,16 @@ static int test_profile_match_tolerance(void) {
 }
 
 static int test_proto_handshake_roundtrip(void) {
-    uint8_t key[8] = {0x01,0x23,0x45,0x67,0x89,0xAB,0xCD,0xEF};
+    uint8_t key[32] = {0x01,0x23,0x45,0x67,0x89,0xAB,0xCD,0xEF};
     uint8_t buf[64];
 
     /* Client session */
     pompom_session_t client;
-    pompom_session_init(&client, key);
+    pompom_session_init_key(&client, key, 32);
 
     /* Server session */
     pompom_session_t server;
-    pompom_session_init(&server, key);
+    pompom_session_init_key(&server, key, 32);
 
     /* 1. Client sends HELLO */
     int hello_len = pompom_pkt_hello(&client, buf, sizeof(buf));
@@ -264,14 +264,14 @@ static int test_proto_handshake_roundtrip(void) {
 }
 
 static int test_proto_replay_rejected(void) {
-    uint8_t key[8] = {0xAA,0xBB,0xCC,0xDD,0xEE,0xFF,0x11,0x22};
+    uint8_t key[32] = {0xAA,0xBB,0xCC,0xDD,0xEE,0xFF,0x11,0x22};
     uint8_t buf[64], accept_buf[64], pkt[128], decoded[128];
     size_t decoded_len;
     uint8_t pkt_type;
 
     pompom_session_t client, server;
-    pompom_session_init(&client, key);
-    pompom_session_init(&server, key);
+    pompom_session_init_key(&client, key, 32);
+    pompom_session_init_key(&server, key, 32);
 
     int n = pompom_pkt_hello(&client, buf, sizeof(buf));
     n = pompom_pkt_accept(&server, buf, (size_t)n, accept_buf, sizeof(accept_buf));
@@ -295,11 +295,11 @@ static int test_proto_replay_rejected(void) {
 
 static int test_wal_checkpoint_recover(void) {
     const char *path = "/tmp/pompom_test.wal";
-    uint8_t key[8]   = {1,2,3,4,5,6,7,8};
-    uint8_t nonce[4] = {0xAA,0xBB,0xCC,0xDD};
+    uint8_t key[32]   = {1,2,3,4,5,6,7,8};
+    uint8_t nonce[16] = {0xAA,0xBB,0xCC,0xDD};
 
     pompom_state_t orig;
-    pompom_init(&orig, key, nonce);
+    pompom_stream_init(&orig, key, nonce);
 
     pompom_wal_t *wal = pompom_wal_open(path);
     if (!wal) return 0;
@@ -315,10 +315,7 @@ static int test_wal_checkpoint_recover(void) {
     unlink(path);
 
     if (rc != 0) return 0;
-    return recv.t == orig.t &&
-           recv.front == orig.front &&
-           memcmp(recv.lane, orig.lane, 8) == 0 &&
-           recv.seed == orig.seed;
+    return memcmp(&recv, &orig, sizeof(orig)) == 0;
 }
 
 /* ================================================================
@@ -366,12 +363,12 @@ static void bench_cascade(void) {
 }
 
 static void bench_block(void) {
-    uint8_t key[8]   = {0x01,0x23,0x45,0x67,0x89,0xAB,0xCD,0xEF};
-    uint8_t nonce[4] = {0xDE,0xAD,0xBE,0xEF};
-    uint8_t ks[16];
+    uint8_t key[32]   = {0x01,0x23,0x45,0x67,0x89,0xAB,0xCD,0xEF};
+    uint8_t nonce[16] = {0xDE,0xAD,0xBE,0xEF};
+    uint8_t ks[64];
 
     pompom_state_t st;
-    pompom_init(&st, key, nonce);
+    pompom_stream_init(&st, key, nonce);
 
     double t0 = now_sec();
     for (int i = 0; i < BLOCK_ITERS; i++)
@@ -379,7 +376,7 @@ static void bench_block(void) {
     double t1 = now_sec();
 
     double elapsed = t1 - t0;
-    double total_bytes = (double)BLOCK_ITERS * 16;
+    double total_bytes = (double)BLOCK_ITERS * 64;
     double ns_per_byte = elapsed / total_bytes * 1e9;
     double mb_s = (total_bytes / (1024.0 * 1024.0)) / elapsed;
 
@@ -389,8 +386,8 @@ static void bench_block(void) {
 
 __attribute__((optnone))
 static void bench_crypt_bulk(void) {
-    uint8_t key[8]   = {0x01,0x23,0x45,0x67,0x89,0xAB,0xCD,0xEF};
-    uint8_t nonce[4] = {0xDE,0xAD,0xBE,0xEF};
+    uint8_t key[32]   = {0x01,0x23,0x45,0x67,0x89,0xAB,0xCD,0xEF};
+    uint8_t nonce[16] = {0xDE,0xAD,0xBE,0xEF};
     const size_t bulk = BULK_SIZE;
 
     uint8_t *in  = calloc(1, bulk);
@@ -398,7 +395,7 @@ static void bench_crypt_bulk(void) {
     if (!in || !out) { printf("  pompom_crypt: alloc failed\n"); return; }
 
     pompom_state_t st;
-    pompom_init(&st, key, nonce);
+    pompom_stream_init(&st, key, nonce);
 
     /* Touch output to prevent dead-store elimination */
     volatile uint8_t sink;
@@ -443,7 +440,7 @@ static void bench_wal(void) {
 
     pompom_state_t st;
     memset(&st, 0, sizeof(st));
-    st.t = 1; st.front = 0xAA;
+    st.generation = 1; st.key[0] = 0xAA;
 
     double t0 = now_sec();
     for (int i = 0; i < WAL_ITERS; i++)

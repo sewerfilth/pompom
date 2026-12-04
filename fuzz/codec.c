@@ -22,12 +22,10 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     uint8_t key[32] = { 9 }, hello[64], accept[64];
     pompom_session_t c, s;
     unsigned cfg = feed_u8(&f);
-    size_t kl = (cfg & 1) ? 8 : 32;   /* both modes: the legacy one still ships */
 
-    pompom_session_init_key(&c, key, kl);
-    pompom_session_init_key(&s, key, kl);
+    pompom_session_init_key(&c, key, 32);
+    pompom_session_init_key(&s, key, 32);
     if (cfg & 2) { pompom_session_offer_side(&c); pompom_session_offer_side(&s); }
-    if (cfg & 4) { pompom_session_offer_mac(&c, 0); pompom_session_offer_mac(&s, 0); }
     int hl = pompom_pkt_hello(&c, hello, sizeof(hello));
     assert(hl > 0);
     int al = pompom_pkt_accept(&s, hello, (size_t)hl, accept, sizeof(accept));
@@ -43,7 +41,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
         case 0: decode(&s, p, n); break;
         case 1: decode(&c, p, n); break;
         case 2:   /* a stranger's HELLO */
-            pompom_session_init_key(&t, key, kl);
+            pompom_session_init_key(&t, key, 32);
             if (cfg & 2) pompom_session_offer_side(&t);
             pompom_pkt_accept(&t, guard_copy(&hs_g, p, n), n, accept, sizeof(accept));
             break;

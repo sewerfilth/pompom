@@ -1,20 +1,10 @@
 ;
 ; pompom side-channel primitives — x86_64 (System V AMD64 ABI)
 ;
-; void pompom_side_init(pompom_state_t *st, const uint8_t key[8],
-;                       const uint8_t base[4], uint32_t seq)
-;   rdi = st, rsi = key, rdx = base, ecx = seq
-;   Bit-exact with pompom_init(st, key, base ^ BE32(seq)): seeds front/seed
-;   from the XOR of the nonce bytes, t from the big-endian nonce, lanes from
-;   the key, then runs the 4 warm-up blocks through pompom_blockN (the C
-;   dispatcher in cipher.c — AES-NI asm or the XMM/scalar loop) and wipes the
-;   discarded keystream.
-;
 ; int  pompom_replay_check (const pompom_replay_t *w, uint32_t seq)
 ; void pompom_replay_commit(pompom_replay_t *w, uint32_t seq)
 ;   rdi = w, esi = seq. 64-bit sliding replay window. Leaf routines.
 ;
-; pompom_state_t:  front@0, lane@1 (8), t@12 (u32), seed@16
 ; pompom_replay_t: top@0 (u32), bits@8 (u64)
 ; (both asserted in src/side.c)
 ;
@@ -23,65 +13,9 @@
 
 default rel
 
-extern DECL(pompom_blockN)
 
 section .text
 
-; ---- per-packet state init ----
-FUNC pompom_side_init
-    mov     eax, [rdx]
-    bswap   eax                     ; base as big-endian u32
-    xor     eax, ecx                ; t = BE(nonce)
-    mov     [rdi+12], eax
-
-    ; seed = n0 ^ n1 ^ n2 ^ n3 = byte-fold of t
-    mov     r8d, eax
-    shr     r8d, 16
-    xor     r8d, eax
-    mov     r9d, r8d
-    shr     r9d, 8
-    xor     r8d, r9d
-    mov     [rdi], r8b              ; front = seed
-    mov     [rdi+16], r8b           ; seed
-
-    mov     rax, [rsi]
-    mov     [rdi+1], rax            ; lane[0..7] = key
-
-    ; 4 warm-up blocks into a stack scratch (72 keeps rsp 16-aligned at the call)
-%ifdef WIN64
-    ; pompom_blockN is a Win64 C function: args in rcx rdx r8, and 32 bytes
-    ; of shadow space below the scratch (104 = 32 + 72 keeps the alignment).
-    sub     rsp, 104
-    mov     rcx, rdi
-    lea     rdx, [rsp+32]
-    mov     r8d, 4
-    call    pompom_blockN
-    pxor    xmm0, xmm0
-    movdqu  [rsp+32], xmm0
-    movdqu  [rsp+48], xmm0
-    movdqu  [rsp+64], xmm0
-    movdqu  [rsp+80], xmm0
-    add     rsp, 104
-    ret
-%else
-    sub     rsp, 72
-    mov     rsi, rsp
-    mov     edx, 4
-%ifdef MACOS
-    call    DECL(pompom_blockN)
-%else
-    call    pompom_blockN wrt ..plt
-%endif
-    pxor    xmm0, xmm0
-    movdqu  [rsp],    xmm0
-    movdqu  [rsp+16], xmm0
-    movdqu  [rsp+32], xmm0
-    movdqu  [rsp+48], xmm0
-    add     rsp, 72
-    ret
-%endif
-
-; ---- replay window: check ----
 FUNC pompom_replay_check
     xor     eax, eax
     test    esi, esi
