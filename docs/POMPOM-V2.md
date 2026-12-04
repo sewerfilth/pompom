@@ -197,6 +197,13 @@ returns which answer it gave.
   itself stirs, deterministically, so a given wrong answer always looks
   the same on replay but never looks like the real one. Right or wrong,
   the whole file is rewritten with a fresh nonce and the attempt is logged.
+* **Derivation.** `pompom_vault_derive(parent, child name)` reads and mutates
+  the parent exactly as a passing score would, then folds the parent's
+  spent value into fresh randomness to seed a brand-new child entry. The
+  child is a snapshot: later activity on the parent does not move it, and
+  the parent's token is spent, so deriving twice from the same state is
+  not possible without first scoring the parent again to learn its next
+  token (which this API does not expose, by design).
 * **Log.** The owner's `pompom_vault_attempts` is the only place pass and
   fail are told apart; it is not visible to whoever is scoring.
 * **Caller.** `pp_caller_id` uses the kernel's code-directory hash
@@ -215,7 +222,7 @@ returns which answer it gave.
 | Every key check mutating state | Chains: commits and failed convergence change the file. The vault goes further: every score, pass or fail, rewrites it. Rejected packets and opening either do not. |
 | Score as a scar that traps misuse | The chain's scar ring still has no reader. The vault's trash bucket is the scoring/trapping piece: built, not yet linked to the scar ring. |
 | Logging the attempting executable's signature | `pp_caller_id`: the OS code-signature hash on macOS when the binary is signed, else a file hash (section 9). Other platforms still fall back to a file hash; no Windows Authenticode or Linux IMA support. |
-| Derivative keys mutating the secret | The chain root collapses. There is no hierarchy of derived keys. |
+| Derivative keys mutating the secret | Built: `pompom_vault_derive` (section 9). A child's secret descends from the parent's value at the moment of derivation; deriving spends the parent's token exactly as a passing score would. |
 | A `.cute` folder assembled by compilation | Not built. |
 | Large files, chunked, with LSC compression | Not built. 64 KiB per message, no compression. |
 | Hypervisor-style separation | Beacons are a separate library with a flat-byte boundary. No isolation is provided. |

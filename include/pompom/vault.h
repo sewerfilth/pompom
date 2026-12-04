@@ -63,6 +63,17 @@ void pompom_vault_close(pompom_vault_t *v);
 int pompom_vault_enrol(pompom_vault_t *v, const void *name, size_t len,
                        char code[POMPOM_VAULT_CODE], uint8_t token[32]);
 
+/* Make a new entry whose secret descends from the parent's: this call reads
+ * and mutates the parent exactly as a passing pompom_vault_score would (same
+ * log entry), then folds the parent's now-spent value into fresh randomness
+ * to seed the child. The child does not move again when the parent is later
+ * scored or derived from again; it is a snapshot of that moment, not a live
+ * link. REJECTED if the parent code or token is wrong, or the child name's
+ * slot is already real. */
+int pompom_vault_derive(pompom_vault_t *v, const char *parent_code, const uint8_t parent_token[32],
+                        const void *child_name, size_t child_len,
+                        char child_code[POMPOM_VAULT_CODE], uint8_t child_token[32]);
+
 /* OK for pass and fail alike. */
 int pompom_vault_score(pompom_vault_t *v, const char *code, const uint8_t token[32],
                        uint8_t value[32], uint8_t next[32]);

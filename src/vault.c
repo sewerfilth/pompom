@@ -141,6 +141,31 @@ done:
     return rc;
 }
 
+/* 1 if (code, token) verifies the current real slot at pos; mutates *out to
+ * the entry's value and leaves the slot re-keyed under *next (same shape as
+ * a passing pompom_vault_score, so a parent used by derive moves exactly as
+ * it would under score). pos is set regardless. */
+static int verify_and_mutate(const pompom_vault_t *v, table_t *t, const char *code,
+                             const uint8_t token[32], unsigned *pos,
+                             uint8_t value[32], uint8_t next[32]) {
+    uint8_t want[32];
+    *pos = position(v, code);
+    if (!is_used(t, *pos)) return 0;
+    slot_t *s = &t->slot[*pos];
+    real_mark(v, code, *pos, s->secret, token, want);
+    int passed = pompom_ct_eq(want, s->mark, 32);
+    pompom_wipe(want, 32);
+    if (!passed) return 0;
+    uint8_t next_secret[32];
+    pompom_b3_derive("pompom 2 vault value", s->secret, 32, value, 32);
+    pompom_b3_derive("pompom 2 vault mutate", s->secret, 32, next_secret, 32);
+    pompom_b3_derive("pompom 2 vault next token", next_secret, 32, next, 32);
+    real_mark(v, code, *pos, next_secret, next, s->mark);
+    memcpy(s->secret, next_secret, 32);
+    pompom_wipe(next_secret, 32);
+    return 1;
+}
+
 static void log_attempt(table_t *t, const pompom_vault_t *v, const char *code, int passed) {
     pompom_vault_attempt_t *a = &t->log[t->log_count % POMPOM_VAULT_LOG];
     memset(a, 0, sizeof(*a));
@@ -157,26 +182,12 @@ int pompom_vault_score(pompom_vault_t *v, const char *code, const uint8_t token[
     if (!v || !code || strlen(code) != POMPOM_VAULT_CODE - 1 || !token || !value || !next)
         return POMPOM_VAULT_REJECTED;
     table_t *t = malloc(sizeof(*t));
-    int rc = POMPOM_VAULT_IO, passed = 0;
+    int rc = POMPOM_VAULT_IO;
     if (!t) return rc;
     memcpy(t, &v->t, sizeof(*t));
-    unsigned pos = position(v, code);
-    uint8_t want[32];
-    if (is_used(t, pos)) {
-        real_mark(v, code, pos, t->slot[pos].secret, token, want);
-        passed = pompom_ct_eq(want, t->slot[pos].mark, 32);
-    }
-    pompom_wipe(want, 32);
-    if (passed) {
-        slot_t *s = &t->slot[pos];
-        uint8_t next_secret[32];
-        pompom_b3_derive("pompom 2 vault value", s->secret, 32, value, 32);
-        pompom_b3_derive("pompom 2 vault mutate", s->secret, 32, next_secret, 32);
-        pompom_b3_derive("pompom 2 vault next token", next_secret, 32, next, 32);
-        real_mark(v, code, pos, next_secret, next, s->mark);
-        memcpy(s->secret, next_secret, 32);
-        pompom_wipe(next_secret, 32);
-    } else {
+    unsigned pos;
+    int passed = verify_and_mutate(v, t, code, token, &pos, value, next);
+    if (!passed) {
         uint8_t m[POMPOM_VAULT_CODE - 1 + 32];
         memcpy(m, code, POMPOM_VAULT_CODE - 1);
         memcpy(m + POMPOM_VAULT_CODE - 1, token, 32);
@@ -190,6 +201,51 @@ int pompom_vault_score(pompom_vault_t *v, const char *code, const uint8_t token[
     memcpy(&v->t, t, sizeof(*t));
     rc = POMPOM_VAULT_OK;
 done:
+    pompom_wipe(t, sizeof(*t));
+    free(t);
+    return rc;
+}
+
+int pompom_vault_derive(pompom_vault_t *v, const char *parent_code, const uint8_t parent_token[32],
+                        const void *child_name, size_t child_len,
+                        char child_code[POMPOM_VAULT_CODE], uint8_t child_token[32]) {
+    if (!v || !parent_code || strlen(parent_code) != POMPOM_VAULT_CODE - 1 || !parent_token ||
+        !child_name || !child_len || !child_code || !child_token)
+        return POMPOM_VAULT_REJECTED;
+    char cc[POMPOM_VAULT_CODE];
+    pompom_vault_code(v->lower, child_name, child_len, cc);
+    table_t *t = malloc(sizeof(*t));
+    int rc = POMPOM_VAULT_IO;
+    if (!t) return rc;
+    memcpy(t, &v->t, sizeof(*t));
+
+    unsigned ppos;
+    uint8_t parent_value[32], parent_next[32];
+    if (!verify_and_mutate(v, t, parent_code, parent_token, &ppos, parent_value, parent_next)) {
+        rc = POMPOM_VAULT_REJECTED;
+        goto done;
+    }
+    log_attempt(t, v, parent_code, 1);
+
+    unsigned cpos = position(v, cc);
+    if (is_used(t, cpos)) { rc = POMPOM_VAULT_REJECTED; goto done; }
+    uint8_t fresh[32], secret[32];
+    if (pp_fill_random(fresh, 32) != 0 || pp_fill_random(child_token, 32) != 0) goto done;
+    /* the child's secret descends from the parent's just-spent value: a
+     * snapshot, not a live link — later parent activity does not move it */
+    pompom_b3_derive("pompom 2 vault derive", parent_value, 32, secret, 32);
+    for (int i = 0; i < 32; i++) secret[i] ^= fresh[i];
+    real_mark(v, cc, cpos, secret, child_token, t->slot[cpos].mark);
+    memcpy(t->slot[cpos].secret, secret, 32);
+    set_used(t, cpos);
+
+    if (save(v, t) != 0) goto done;
+    memcpy(&v->t, t, sizeof(*t));
+    memcpy(child_code, cc, POMPOM_VAULT_CODE);
+    rc = POMPOM_VAULT_OK;
+done:
+    pompom_wipe(fresh, 32); pompom_wipe(secret, 32);
+    pompom_wipe(parent_value, 32); pompom_wipe(parent_next, 32);
     pompom_wipe(t, sizeof(*t));
     free(t);
     return rc;
@@ -224,5 +280,12 @@ int pompom_vault_score(pompom_vault_t *v, const char *code, const uint8_t token[
 }
 uint64_t pompom_vault_attempts(const pompom_vault_t *v, pompom_vault_attempt_t *out, size_t max) {
     (void)v; (void)out; (void)max; return 0;
+}
+int pompom_vault_derive(pompom_vault_t *v, const char *parent_code, const uint8_t parent_token[32],
+                        const void *child_name, size_t child_len,
+                        char child_code[POMPOM_VAULT_CODE], uint8_t child_token[32]) {
+    (void)v; (void)parent_code; (void)parent_token; (void)child_name; (void)child_len;
+    (void)child_code; (void)child_token;
+    return POMPOM_VAULT_IO;
 }
 #endif

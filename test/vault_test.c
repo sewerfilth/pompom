@@ -76,13 +76,42 @@ int main(void) {
     rc = pompom_vault_enrol(v, "alice", 5, code4, token4);
     CHECK("re-enrol of a used slot is rejected", rc == POMPOM_VAULT_REJECTED);
 
+    /* derivative keys: a child's secret descends from the parent's spent value.
+     * derive burns the parent token (same as a passing score), so take the
+     * child's token before touching the parent again. */
+    char dcode[POMPOM_VAULT_CODE];
+    uint8_t dtoken[32];
+    rc = pompom_vault_derive(v, code3, token3, "bob's device", 12, dcode, dtoken);
+    CHECK("derive ok", rc == POMPOM_VAULT_OK);
+    CHECK("child code differs from parent", strcmp(dcode, code3) != 0);
+
+    /* second-level derive, before scoring the child, so dtoken is still live */
+    char dcode2[POMPOM_VAULT_CODE];
+    uint8_t dtoken2[32];
+    rc = pompom_vault_derive(v, dcode, dtoken, "grandchild", 10, dcode2, dtoken2);
+    CHECK("second-level derive ok", rc == POMPOM_VAULT_OK);
+    CHECK("grandchild code differs from child", strcmp(dcode, dcode2) != 0);
+
+    uint8_t dvalue[32], dnext[32];
+    rc = pompom_vault_score(v, dcode2, dtoken2, dvalue, dnext);
+    CHECK("grandchild scores", rc == POMPOM_VAULT_OK);
+
+    /* the parent (bob) token that derive spent no longer scores */
+    uint8_t bob_replay_value[32], bob_replay_next[32];
+    rc = pompom_vault_score(v, code3, token3, bob_replay_value, bob_replay_next);
+    CHECK("derive spent the parent's token like a score", rc == POMPOM_VAULT_OK);
+    CHECK("the spent parent's value is not reproduced",
+          memcmp(bob_replay_value, dvalue, 32) != 0);
+
     pompom_vault_attempt_t log[8];
     uint64_t n = pompom_vault_attempts(v, log, 8);
-    /* score, replay, rolled-forward, unknown-code: 4 attempts; enrol logs none */
-    CHECK("attempt count", n == 4);
+    /* score x4, derive x2 (each logs its parent), grandchild score,
+     * stale-parent replay: 8 attempts; enrol logs none */
+    CHECK("attempt count", n == 8);
     CHECK("attempt order and pass/fail",
-          n == 4 && log[0].passed == 1 && log[1].passed == 0 &&
-          log[2].passed == 1 && log[3].passed == 0);
+          n == 8 && log[0].passed == 1 && log[1].passed == 0 &&
+          log[2].passed == 1 && log[3].passed == 0 && log[4].passed == 1 &&
+          log[5].passed == 1 && log[6].passed == 1 && log[7].passed == 0);
 
     pompom_vault_close(v);
 
