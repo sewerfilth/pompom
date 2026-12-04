@@ -38,5 +38,11 @@ jobs:
       - name: Chunk sets, beacons and atomic commit
         run: make ARCH=${{ matrix.arch }} chain
 
+      - name: Run-only hidden dictionary (vault)
+        run: make ARCH=${{ matrix.arch }} vault
+
+      - name: Files over 64 KiB as an ordered run of sets
+        run: make ARCH=${{ matrix.arch }} largefile
+
       - name: Run stress harness
         run: make ARCH=${{ matrix.arch }} stress
