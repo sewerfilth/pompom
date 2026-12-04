@@ -250,7 +250,34 @@ in. Windows and Switch have no process backend (`_open` returns NULL),
 same as chains on those platforms. See `test/beacon_proc_test.c` for a
 full message carried through a real forked, sandboxed child.
 
-## 12. Planned, not built
+## 12. Whole messages over the main channel (`dgram.h`)
+
+`pompom_dgram_recv` already returns main-channel data as one result with
+`cls = POMPOM_DG_MAIN`, but only one packet's worth (`POMPOM_MAX_PAYLOAD`,
+1444 bytes) at a time — a bigger message needed the loss-tolerant
+fragmentation path instead, which drops the whole message on any lost
+fragment and gives no atomicity.
+
+`cfg.whole_message = 1` (both ends) frames every main-channel packet as
+one piece of a larger message. `pompom_dgram_send_whole` sends it;
+`pompom_dgram_recv` then holds pieces until the message is complete and
+returns it whole, still `cls = POMPOM_DG_MAIN`, of any size up to
+`max_message`. With this on, a raw `pompom_host_send`/`pompom_client_send`
+on the main channel is read as a malformed piece and the reassembly in
+progress is dropped — the two sides must agree on the setting.
+
+**This is not `pompom/chain.h` wired into dgram**, and it does not claim
+to be the planned row in full. The two don't fit together without
+changing what one of them means: a chain seals and acks one set at a
+time to a transport you drive yourself, with disk state that survives a
+crash and a scar/log trail; the main channel is a live, lockstep session
+with no disk state of its own, where "a lost packet stalls the session"
+(net.h) by design. This closes the part of that gap that does fit —
+*whole* messages, not just one packet — without pretending the rest is
+solved. For a message that must survive a crash, use `pompom/chain.h`
+directly, over whatever transport you have, as `examples/chain.c` does.
+
+## 13. Planned, not built
 
 | Idea in the plan | State in v2 |
 |---|---|
@@ -266,6 +293,6 @@ full message carried through a real forked, sandboxed child.
 | A `.cute` folder assembled by compilation | Not built. |
 | Large files, chunked, with LSC compression | Built: `pompom/largefile.h` (section 10). Splits a buffer of any size into an ordered run of sets, driven one at a time; compression is a pluggable codec the caller supplies. pompom does not ship an LSC adapter — see section 9 for why. |
 | Hypervisor-style separation | Built: `pompom/beacon_proc.h` + `tools/beacon_runner.c` (section 11). A beacon as its own process, linked only to the beacon library, with a best-effort OS sandbox. |
-| `net.h` / `dgram.h` delivering only committed messages | Not built. They do not use chains. |
+| `net.h` / `dgram.h` delivering only committed messages | Partly built: `pompom_dgram_send_whole`/`cfg.whole_message` (section 12) deliver a whole message atomically over the main channel. It does not use `pompom/chain.h` and gives no crash durability — that is a deliberate, narrower reading of this row; see section 12 for why. |
 | cutecontainer relying on pompom, independent of ML-KEM | Not started. Its known encapsulation and signature breaks are unfixed. |
 | Sibling projects (chxx, latentrouter, pim, prong) on v2 | Not ported; they use v1 calls. |

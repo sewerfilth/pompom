@@ -18,6 +18,13 @@
 #define DG_SACK_LEN    13
 #define DG_WIRE_OVERHEAD (POMPOM_HDR_SIZE + POMPOM_TAG_SIZE + 28)   /* pompom header + tag + IP/UDP, for rate accounting */
 
+/* cfg.whole_message framing, main channel only: magic:4 "PDW1" | total:4 |
+ * index:4 | whole_len:8 | piece_len:4, then piece_len bytes of data. Pieces
+ * arrive in order (the main channel is lockstep), so no bitmap is needed. */
+#define DG_WHOLE_MAGIC   "PDW1"
+#define DG_WHOLE_HDR     24
+#define DG_WHOLE_DATA    (POMPOM_MAX_PAYLOAD - DG_WHOLE_HDR)
+
 /* Send records by seq. An ack for a seq more than this many sends old finds its
  * slot reused and is ignored (no RTT sample, no loss/ack accounting), so this
  * bounds the in-flight packets the controller can see: 1024 ≈ 1.4 MB in flight. */
@@ -31,6 +38,8 @@ static void put16(uint8_t *p, uint16_t v) { p[0] = (uint8_t)(v >> 8); p[1] = (ui
 static void put32(uint8_t *p, uint32_t v) { put16(p, (uint16_t)(v >> 16)); put16(p + 2, (uint16_t)v); }
 static uint16_t get16(const uint8_t *p) { return (uint16_t)((p[0] << 8) | p[1]); }
 static uint32_t get32(const uint8_t *p) { return ((uint32_t)get16(p) << 16) | get16(p + 2); }
+static void put64(uint8_t *p, uint64_t v) { put32(p, (uint32_t)(v >> 32)); put32(p + 4, (uint32_t)v); }
+static uint64_t get64(const uint8_t *p) { return (uint64_t)get32(p) << 32 | get32(p + 4); }
 
 typedef struct dg_frag {
     struct dg_frag *next;
@@ -83,6 +92,13 @@ typedef struct {
     uint64_t      last_sack_ms;
 
     dg_reasm_t    reasm[DG_REASM_SLOTS];
+
+    /* cfg.whole_message: the main-channel piece in progress, if any */
+    uint8_t       whole_active;
+    uint32_t      whole_total, whole_index;
+    uint64_t      whole_len;
+    uint8_t      *whole_buf;
+
     pompom_dgram_stats_t st;
 } dg_peer_t;
 
@@ -182,6 +198,7 @@ static void peer_free(dg_peer_t *P) {
         while (f) { dg_frag_t *nx = f->next; free(f); f = nx; }
     }
     for (int i = 0; i < DG_REASM_SLOTS; i++) { free(P->reasm[i].have); free(P->reasm[i].buf); }
+    free(P->whole_buf);
     free(P);
 }
 
@@ -368,6 +385,26 @@ int pompom_dgram_send(pompom_dgram_t *d, uint32_t peer, uint8_t cls,
     dg_peer_t *P = peer_get(d, peer, 1);
     if (!P) return -1;
     return enqueue(d, P, cls, msg, len, pp_now_ms());
+}
+
+int pompom_dgram_send_whole(pompom_dgram_t *d, uint32_t peer, const uint8_t *msg, size_t len) {
+    if (!d->cfg.whole_message || (len && !msg) || len > d->cfg.max_message) return -1;
+    uint32_t total = len ? (uint32_t)((len + DG_WHOLE_DATA - 1) / DG_WHOLE_DATA) : 1;
+    uint8_t pkt[POMPOM_MAX_PAYLOAD];
+    for (uint32_t i = 0; i < total; i++) {
+        size_t off = (size_t)i * DG_WHOLE_DATA;
+        size_t n = i + 1 < total ? DG_WHOLE_DATA : len - off;
+        memcpy(pkt, DG_WHOLE_MAGIC, 4);
+        put32(pkt + 4, total);
+        put32(pkt + 8, i);
+        put64(pkt + 12, (uint64_t)len);
+        put32(pkt + 20, (uint32_t)n);
+        if (n) memcpy(pkt + DG_WHOLE_HDR, msg + off, n);
+        int r = d->host ? pompom_host_send(d->host, peer, pkt, DG_WHOLE_HDR + n)
+                        : pompom_client_send(d->client, pkt, DG_WHOLE_HDR + n);
+        if (r < 0) return -1;
+    }
+    return 0;
 }
 
 int pompom_dgram_broadcast(pompom_dgram_t *d, uint8_t cls,
@@ -608,6 +645,51 @@ int pompom_dgram_service(pompom_dgram_t *d) {
     return (int)(wake - now);
 }
 
+/* Pieces of a cfg.whole_message main-channel message. Returns bytes
+ * delivered (> 0) once the last piece lands, else 0. A malformed or
+ * out-of-order piece resets whatever was in progress and is otherwise
+ * silent — same as any lost main-channel packet, the partial message is
+ * simply gone (net.h: "a lost packet stalls the session"); no disconnect. */
+static int on_whole(pompom_dgram_t *d, dg_peer_t *P, const uint8_t *pkt, size_t n,
+                    pompom_dgram_msg_t *info, uint8_t *buf, size_t bufsize) {
+    int bad = n < DG_WHOLE_HDR || memcmp(pkt, DG_WHOLE_MAGIC, 4) != 0;
+    uint32_t total = 0, index = 0, piece_len = 0;
+    uint64_t whole_len = 0;
+    if (!bad) {
+        total = get32(pkt + 4); index = get32(pkt + 8);
+        whole_len = get64(pkt + 12); piece_len = get32(pkt + 20);
+        bad = !total || index >= total || piece_len > DG_WHOLE_DATA ||
+              n != DG_WHOLE_HDR + (size_t)piece_len || whole_len > d->cfg.max_message ||
+              whole_len > (uint64_t)total * DG_WHOLE_DATA;
+    }
+    if (!bad && index == 0) {
+        free(P->whole_buf);
+        P->whole_buf = malloc(whole_len ? whole_len : 1);
+        bad = !P->whole_buf;
+        if (!bad) { P->whole_active = 1; P->whole_total = total; P->whole_len = whole_len; P->whole_index = 0; }
+    } else if (!bad) {
+        bad = !P->whole_active || index != P->whole_index || total != P->whole_total ||
+              whole_len != P->whole_len;
+    }
+    if (bad) {
+        free(P->whole_buf);
+        P->whole_buf = NULL;
+        P->whole_active = 0;
+        return 0;
+    }
+    size_t off = (size_t)index * DG_WHOLE_DATA;
+    if (piece_len) memcpy(P->whole_buf + off, pkt + DG_WHOLE_HDR, piece_len);
+    P->whole_index = index + 1;
+    if (P->whole_index < P->whole_total) return 0;
+
+    int r = deliver(info, buf, bufsize, d->host ? P->id : 0, POMPOM_DG_MAIN,
+                    P->whole_buf, (size_t)P->whole_len);
+    free(P->whole_buf);
+    P->whole_buf = NULL;
+    P->whole_active = 0;
+    return r;
+}
+
 int pompom_dgram_recv(pompom_dgram_t *d, pompom_dgram_msg_t *info,
                       uint8_t *buf, size_t bufsize, int timeout_ms) {
     int64_t deadline = pp_deadline(timeout_ms);
@@ -629,8 +711,14 @@ int pompom_dgram_recv(pompom_dgram_t *d, pompom_dgram_msg_t *info,
             uint64_t now = pp_now_ms();
             dg_peer_t *P = peer_get(d, peer, 1);
             if (chan == POMPOM_CHAN_MAIN) {
-                return deliver(info, buf, bufsize, d->host ? peer : 0,
-                               POMPOM_DG_MAIN, pkt, (size_t)n);
+                if (!d->cfg.whole_message)
+                    return deliver(info, buf, bufsize, d->host ? peer : 0,
+                                   POMPOM_DG_MAIN, pkt, (size_t)n);
+                if (P) {
+                    int r = on_whole(d, P, pkt, (size_t)n, info, buf, bufsize);
+                    if (r > 0) return r;
+                }
+                goto next;
             }
             if (P) {
                 P->rx_since_sack++;
@@ -642,7 +730,7 @@ int pompom_dgram_recv(pompom_dgram_t *d, pompom_dgram_msg_t *info,
                 }
             }
         }
-
+next:
         if (deadline >= 0 && pp_remaining_ms(deadline) == 0) {
             pompom_dgram_service(d);
             return 0;

@@ -1168,6 +1168,73 @@ static int test_dgram_split_and_classes(void) {
     return got_big == 1 && got_small == 1 && got_tiny == 1 && !bad && child_ok;
 }
 
+/* cfg.whole_message: a message bigger than one main-channel packet, delivered
+ * only whole, on a channel that is otherwise unexamined single packets. */
+static int test_dgram_whole_message(void) {
+    uint16_t port = 9945;
+    enum { BIG = 5000 };    /* several main-channel packets' worth */
+    pompom_dgram_config_t cfg;
+    pompom_dgram_config_default(&cfg);
+    cfg.whole_message = 1;
+    pompom_dgram_t *d = pompom_dgram_host_key(dg_key, 32, port, &cfg);
+    if (!d) return 0;
+
+    pid_t pid = fork();
+    if (pid == 0) {
+        pompom_dgram_t *cd = dg_connect(dg_key, "127.0.0.1", port, &cfg);
+        if (!cd) _exit(2);
+        static uint8_t big[BIG], small[10];
+        fill_pattern(big, sizeof(big));
+        fill_pattern(small, sizeof(small));
+        /* two whole messages back to back: order must still hold */
+        if (pompom_dgram_send_whole(cd, 0, small, sizeof(small)) != 0 ||
+            pompom_dgram_send_whole(cd, 0, big, sizeof(big)) != 0)
+            _exit(3);
+
+        static uint8_t buf[BIG + 16];
+        pompom_dgram_msg_t m;
+        int got_small = 0, got_big = 0;
+        int64_t end = (int64_t)(now_sec() * 1000) + 6000;
+        while ((int64_t)(now_sec() * 1000) < end && !(got_small && got_big)) {
+            int n = pompom_dgram_recv(cd, &m, buf, sizeof(buf), 50);
+            if (n == (int)sizeof(small) && m.cls == POMPOM_DG_MAIN && check_pattern(buf, (size_t)n))
+                got_small = 1;
+            else if (n == BIG && m.cls == POMPOM_DG_MAIN && check_pattern(buf, (size_t)n))
+                got_big = 1;
+        }
+        pompom_dgram_destroy(cd);
+        _exit(got_small && got_big ? 0 : 4);
+    }
+
+    static uint8_t buf[BIG + 16];
+    int got_small = 0, got_big = 0, order_ok = 1, bad = 0, echoed_small = 0, echoed_big = 0;
+    int status = 0, done = 0;
+    double end = now_sec() + 8;
+    while (now_sec() < end) {
+        pompom_dgram_msg_t m;
+        int n = pompom_dgram_recv(d, &m, buf, sizeof(buf), 20);
+        if (n > 0) {
+            if (m.cls != POMPOM_DG_MAIN || !check_pattern(buf, (size_t)n)) { bad++; }
+            else if (n == 10 && !got_small) {
+                got_small = 1;
+                if (got_big) order_ok = 0;       /* small was sent first */
+                echoed_small = pompom_dgram_send_whole(d, m.peer, buf, (size_t)n) == 0;
+            } else if (n == BIG && !got_big) {
+                got_big = 1;
+                echoed_big = pompom_dgram_send_whole(d, m.peer, buf, (size_t)n) == 0;
+            } else bad++;
+        }
+        if (waitpid(pid, &status, WNOHANG) == pid) { done = 1; break; }
+    }
+    if (!done) { kill(pid, SIGKILL); waitpid(pid, &status, 0); }
+    pompom_dgram_destroy(d);
+
+    int child_ok = done && WIFEXITED(status) && WEXITSTATUS(status) == 0;
+    printf("    small=%d big=%d order_ok=%d bad=%d echoed=%d/%d child_ok=%d\n",
+           got_small, got_big, order_ok, bad, echoed_small, echoed_big, child_ok);
+    return got_small && got_big && order_ok && !bad && echoed_small && echoed_big && child_ok;
+}
+
 static int test_dgram_priority_under_budget(void) {
     uint16_t port = 9931;
     pompom_dgram_t *d = pompom_dgram_host_key(dg_key, 32, port, NULL);
@@ -2547,6 +2614,7 @@ int main(void) {
 
         /* Datagram mode */
         { "DGRAM",  "200KB split + classes + echo",    test_dgram_split_and_classes },
+        { "DGRAM",  "whole_message: ordered, atomic delivery", test_dgram_whole_message },
         { "DGRAM",  "priority under fixed budget",     test_dgram_priority_under_budget },
         { "DGRAM",  "congestion control under loss",   test_dgram_congestion_under_loss },
         { "DGRAM",  "80 concurrent dgram peers",       test_dgram_many_peers },

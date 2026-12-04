@@ -67,6 +67,25 @@ typedef struct {
      * against the test bottleneck, not real paths. 150–200 is a reasonable start.
      */
     uint32_t delay_pct;
+    /*
+     * Off (0, the default): the main channel is exactly as above — whatever
+     * the caller sends with pompom_host_send/pompom_client_send arrives as
+     * one pompom_dgram_recv result with cls = POMPOM_DG_MAIN, unexamined.
+     *
+     * On (1): both ends frame every main-channel packet as one piece of a
+     * whole message (pompom_dgram_send_whole is then the only thing that
+     * may send on the main channel — a raw host/client send here is read as
+     * a malformed piece and the peer is dropped). pompom_dgram_recv then
+     * returns a whole message only once every piece of it has arrived, in
+     * order, same as today's cls = POMPOM_DG_MAIN — of any size up to
+     * max_message, not just one main-channel packet's worth.
+     *
+     * This does not add loss recovery: the main channel is still lockstep
+     * ("a lost packet stalls the session", net.h) and still has no disk
+     * state — it is the chunk sets in pompom/chain.h that are durable
+     * across a crash, not this. Set the same value on both ends.
+     */
+    uint32_t whole_message;
 } pompom_dgram_config_t;
 
 typedef struct pompom_dgram pompom_dgram_t;
@@ -137,6 +156,16 @@ int pompom_dgram_broadcast(pompom_dgram_t *d, uint8_t cls,
  */
 int pompom_dgram_recv(pompom_dgram_t *d, pompom_dgram_msg_t *info,
                       uint8_t *buf, size_t bufsize, int timeout_ms);
+
+/* Only once cfg.whole_message was set to 1 at creation. Sends msg as one or
+ * more main-channel packets; pompom_dgram_recv on the far end returns it
+ * whole, with cls = POMPOM_DG_MAIN, once every piece has arrived. 0 on
+ * success, or -1 if msg does not fit in max_message, or a send failed partway
+ * through — in which case, same as any lost main-channel packet, the peer is
+ * left with a stalled partial message (net.h: "a lost packet stalls the
+ * session"); this layer adds no retry. Host: peer is the peer id; client:
+ * ignored. */
+int pompom_dgram_send_whole(pompom_dgram_t *d, uint32_t peer, const uint8_t *msg, size_t len);
 
 /* Run due ticks, acks and expiry without receiving. Returns ms until next due work,
  * or -1 if a client's handshake failed. */
