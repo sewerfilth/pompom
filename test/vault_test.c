@@ -1,0 +1,112 @@
+#include "pompom/vault.h"
+
+#include <stdio.h>
+#include <string.h>
+#include <unistd.h>
+
+static int fails = 0, total = 0;
+#define CHECK(name, cond) do { \
+    total++; \
+    if (!(cond)) { printf("  [FAIL] %s\n", name); fails++; } \
+    else printf("  [PASS] %s\n", name); \
+} while (0)
+
+static const uint8_t lower[32] = {
+    1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16,
+    17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32
+};
+
+static void tmp_path(char *out, size_t n) {
+    snprintf(out, n, "/tmp/pompom_vault_test_%d.ppv", (int)getpid());
+}
+
+int main(void) {
+    char path[256];
+    tmp_path(path, sizeof(path));
+    unlink(path);
+    char lockp[300];
+    snprintf(lockp, sizeof(lockp), "%s.lock", path);
+    unlink(lockp);
+
+    pompom_vault_t *v = pompom_vault_create(path, lower);
+    CHECK("create", v != NULL);
+
+    char code[POMPOM_VAULT_CODE];
+    uint8_t token[32];
+    int rc = pompom_vault_enrol(v, "alice", 5, code, token);
+    CHECK("enrol ok", rc == POMPOM_VAULT_OK);
+
+    char code2[POMPOM_VAULT_CODE];
+    pompom_vault_code(lower, "alice", 5, code2);
+    CHECK("code deterministic", strcmp(code, code2) == 0);
+    CHECK("code shape", strlen(code) == 14 && code[4] == '-' && code[9] == '-');
+
+    uint8_t value1[32], next1[32];
+    rc = pompom_vault_score(v, code, token, value1, next1);
+    CHECK("first score ok", rc == POMPOM_VAULT_OK);
+
+    /* replay of the burned token: must not reproduce value1 */
+    uint8_t value_replay[32], next_replay[32];
+    rc = pompom_vault_score(v, code, token, value_replay, next_replay);
+    CHECK("replay returns OK (indistinguishable)", rc == POMPOM_VAULT_OK);
+    CHECK("replay does not reproduce the real value",
+          memcmp(value1, value_replay, 32) != 0);
+
+    /* the fresh token keeps working */
+    uint8_t value2[32], next2[32];
+    rc = pompom_vault_score(v, code, next1, value2, next2);
+    CHECK("rolled-forward token ok", rc == POMPOM_VAULT_OK);
+    CHECK("rolled-forward value differs from the first", memcmp(value1, value2, 32) != 0);
+
+    /* an unknown code is rejected the same way as a wrong token, silently */
+    uint8_t badv[32], badn[32];
+    rc = pompom_vault_score(v, "AAAA-AAAA-AAAA", token, badv, badn);
+    CHECK("unknown code returns OK (no distinguishing signal)", rc == POMPOM_VAULT_OK);
+
+    /* a second name must land on its own entry and not collide silently */
+    char code3[POMPOM_VAULT_CODE];
+    uint8_t token3[32];
+    rc = pompom_vault_enrol(v, "bob", 3, code3, token3);
+    CHECK("second enrol ok", rc == POMPOM_VAULT_OK);
+    CHECK("different names, different codes", strcmp(code, code3) != 0);
+
+    /* re-enrolling the same name a second time must fail cleanly */
+    char code4[POMPOM_VAULT_CODE];
+    uint8_t token4[32];
+    rc = pompom_vault_enrol(v, "alice", 5, code4, token4);
+    CHECK("re-enrol of a used slot is rejected", rc == POMPOM_VAULT_REJECTED);
+
+    pompom_vault_attempt_t log[8];
+    uint64_t n = pompom_vault_attempts(v, log, 8);
+    /* score, replay, rolled-forward, unknown-code: 4 attempts; enrol logs none */
+    CHECK("attempt count", n == 4);
+    CHECK("attempt order and pass/fail",
+          n == 4 && log[0].passed == 1 && log[1].passed == 0 &&
+          log[2].passed == 1 && log[3].passed == 0);
+
+    pompom_vault_close(v);
+
+    /* reopen under the same lower key and confirm state survived */
+    v = pompom_vault_open(path, lower);
+    CHECK("reopen", v != NULL);
+    uint8_t value3[32], next3[32];
+    rc = pompom_vault_score(v, code, next2, value3, next3);
+    CHECK("state survives close/reopen", rc == POMPOM_VAULT_OK);
+
+    /* wrong lower key cannot open the file at all */
+    uint8_t other[32];
+    memcpy(other, lower, 32);
+    other[0] ^= 1;
+    pompom_vault_t *bad = pompom_vault_open(path, other);
+    CHECK("wrong lower key cannot open", bad == NULL);
+
+    pompom_vault_close(v);
+    unlink(path);
+    unlink(lockp);
+    char logp[300];
+    snprintf(logp, sizeof(logp), "%s.log", path);
+    unlink(logp);
+
+    printf("\n  %d/%d passed%s\n", total - fails, total, fails ? " (FAILED)" : "");
+    return fails ? 1 : 0;
+}

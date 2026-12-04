@@ -154,14 +154,21 @@ $(BEACON_LIB): $(BEACON_OBJ) $(B3_OBJ) | $(BUILDDIR)
 $(BUILDDIR)/%.o: beacon/%.c | $(BUILDDIR)
 	$(CC) $(CFLAGS) -c -o $@ $<
 
-# its own build of chain.c, with the crash-injection hook
-$(CHAIN_BIN): test/chain_test.c src/chain.c $(TARGET) $(BEACON_LIB) | $(BUILDDIR)
-	$(CC) $(CFLAGS) -Isrc -DPOMPOM_CHAIN_TESTING -o $@ test/chain_test.c src/chain.c $(BEACON_LIB) $(TARGET) -lpthread
+# its own build of chain.c + store.c, with the crash-injection hook
+$(CHAIN_BIN): test/chain_test.c src/chain.c src/store.c $(TARGET) $(BEACON_LIB) | $(BUILDDIR)
+	$(CC) $(CFLAGS) -Isrc -DPOMPOM_CHAIN_TESTING -o $@ test/chain_test.c src/chain.c src/store.c $(BEACON_LIB) $(TARGET) -lpthread
+
+VAULT_BIN := $(BUILDDIR)/pompom_vault_test
+$(VAULT_BIN): test/vault_test.c $(TARGET) | $(BUILDDIR)
+	$(CC) $(CFLAGS) -O2 -o $@ $< $(TARGET)
+
+vault: $(VAULT_BIN)
+	./$(VAULT_BIN)
 
 chain: $(CHAIN_BIN)
 	./$(CHAIN_BIN)
 
-check: blake3 test chain stress
+check: blake3 test chain vault stress
 
 $(BUILDDIR)/%.o: asm/$(ARCH)/%.$(ASM_EXT) | $(BUILDDIR)
 	$(AS) $(ASFLAGS) -o $@ $<

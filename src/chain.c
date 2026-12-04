@@ -1,6 +1,7 @@
 #include "pompom/chain.h"
 #include "pompom/blake3.h"
 #include "prand.h"
+#include "store.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -9,11 +10,7 @@
 
 #if !defined(_WIN32) && !defined(__SWITCH__)
 #include <fcntl.h>
-#include <sys/file.h>
 #include <unistd.h>
-#ifdef __APPLE__
-#include <mach-o/dyld.h>
-#endif
 
 #define MAX_PKTS  (POMPOM_SET_MAX_CHUNKS + POMPOM_SET_MAX_BEACONS)
 #define QUEUE_SETS 4
@@ -147,21 +144,9 @@ static void chunk_xor(const uint8_t key[32], const char *label, unsigned i,
 
 /* ---- storage ---- */
 
-static int full_sync(int fd) {
-#ifdef F_FULLFSYNC
-    if (fcntl(fd, F_FULLFSYNC) == 0) return 0;
+#ifdef POMPOM_CHAIN_TESTING
+int pompom_chain_bad_commit;    /* test hook: seal a set that cannot converge */
 #endif
-    return fsync(fd);
-}
-
-static int write_all(int fd, const uint8_t *p, size_t n) {
-    while (n) {
-        ssize_t w = write(fd, p, n);
-        if (w <= 0) return -1;
-        p += w; n -= (size_t)w;
-    }
-    return 0;
-}
 
 static void store_keys(const uint8_t psk[32], uint8_t enc[32], uint8_t mac[32],
                        uint8_t log[32]) {
@@ -171,75 +156,12 @@ static void store_keys(const uint8_t psk[32], uint8_t enc[32], uint8_t mac[32],
     pompom_wipe(k, sizeof(k));
 }
 
-/* file = "PPC2" ‖ nonce:16 ‖ E(state) ‖ mac:32. A fresh nonce every write:
- * no two versions of the file share bytes. */
-#define FILE_LEN (4 + 16 + sizeof(state_t) + 32)
-
-#ifdef POMPOM_CHAIN_TESTING
-int pompom_chain_crash_at;      /* test hook: _exit at the n-th storage step */
-int pompom_chain_bad_commit;    /* test hook: seal a set that cannot converge */
-static void crash_point(void) {
-    if (pompom_chain_crash_at && --pompom_chain_crash_at == 0) _exit(77);
-}
-#else
-#define crash_point() ((void)0)
-#endif
-
 static int state_save(const pompom_chain_t *c, const state_t *s, const char *path) {
-    uint8_t enc[32], mac[32], log[32];
-    uint8_t *f = malloc(FILE_LEN);
-    char tmp[1100], dir[1024];
-    int ok = -1, fd = -1;
-    if (!f) return -1;
-    store_keys(c->psk, enc, mac, log);
-    memcpy(f, "PPC2", 4);
-    if (pp_fill_random(f + 4, 16) != 0) goto done;
-    uint8_t *body = f + 20;
-    pompom_b3_keyed(enc, f + 4, 16, 0, body, sizeof(*s));
-    xor_into(body, (const uint8_t *)s, sizeof(*s));
-    pompom_b3_keyed(mac, f, 20 + sizeof(*s), 0, body + sizeof(*s), 32);
-
-    snprintf(tmp, sizeof(tmp), "%s.tmp", path);
-    fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0600);
-    if (fd < 0) goto done;
-    crash_point();
-    if (write_all(fd, f, FILE_LEN / 2) != 0) goto done;
-    crash_point();
-    if (write_all(fd, f + FILE_LEN / 2, FILE_LEN - FILE_LEN / 2) != 0 || full_sync(fd) != 0)
-        goto done;
-    crash_point();
-    if (rename(tmp, path) != 0) goto done;
-    crash_point();
-    ok = 0;
-    snprintf(dir, sizeof(dir), "%s", path);
-    char *slash = strrchr(dir, '/');
-    if (slash) slash[slash == dir] = 0; else strcpy(dir, ".");
-    int dfd = open(dir, O_RDONLY);
-    if (dfd >= 0) { (void)fsync(dfd); close(dfd); }
-done:
-    if (fd >= 0) close(fd);
-    pompom_wipe(enc, 32); pompom_wipe(mac, 32); pompom_wipe(log, 32);
-    free(f);
-    return ok;
+    return pp_store_write(path, "PPC2", c->psk, s, sizeof(*s));
 }
 
 static int state_load(pompom_chain_t *c) {
-    uint8_t enc[32], mac[32], log[32], want[32];
-    uint8_t *f = malloc(FILE_LEN + 1);
-    int ok = -1;
-    FILE *in = fopen(c->path, "rb");
-    if (!f || !in || fread(f, 1, FILE_LEN + 1, in) != FILE_LEN) goto done;
-    store_keys(c->psk, enc, mac, log);
-    pompom_b3_keyed(mac, f, 20 + sizeof(state_t), 0, want, 32);
-    if (memcmp(f, "PPC2", 4) || !pompom_ct_eq(want, f + 20 + sizeof(state_t), 32)) goto done;
-    pompom_b3_keyed(enc, f + 4, 16, 0, (uint8_t *)&c->st, sizeof(state_t));
-    xor_into((uint8_t *)&c->st, f + 20, sizeof(state_t));
-    ok = 0;
-done:
-    if (in) fclose(in);
-    pompom_wipe(enc, 32); pompom_wipe(mac, 32); pompom_wipe(log, 32);
-    free(f);
-    return ok;
+    return pp_store_read(c->path, "PPC2", c->psk, &c->st, sizeof(c->st));
 }
 
 /* Make *next the committed state. On failure nothing changes. */
@@ -259,42 +181,18 @@ static void state_free(state_t *s) {
     if (s) { pompom_wipe(s, sizeof(*s)); free(s); }
 }
 
-static void hash_caller(uint8_t out[32]) {
-    char exe[1024] = {0};
-    memset(out, 0, 32);
-#ifdef __APPLE__
-    uint32_t n = sizeof(exe);
-    if (_NSGetExecutablePath(exe, &n) != 0) return;
-#else
-    if (readlink("/proc/self/exe", exe, sizeof(exe) - 1) <= 0) return;
-#endif
-    FILE *f = fopen(exe, "rb");
-    if (!f) return;
-    if (fseek(f, 0, SEEK_END) == 0) {
-        long n2 = ftell(f);
-        uint8_t *b = n2 > 0 && n2 < (64L << 20) ? malloc((size_t)n2) : NULL;
-        rewind(f);
-        if (b && fread(b, 1, (size_t)n2, f) == (size_t)n2) pompom_b3_hash(b, (size_t)n2, out, 32);
-        free(b);
-    }
-    fclose(f);
-}
-
 static pompom_chain_t *chain_new(const char *path, const uint8_t psk[32]) {
-    char lock[1100];
     if (!path || !psk || strlen(path) >= 1000) return NULL;
     pompom_chain_t *c = calloc(1, sizeof(*c));
     if (!c) return NULL;
     snprintf(c->path, sizeof(c->path), "%s", path);
     memcpy(c->psk, psk, 32);
-    snprintf(lock, sizeof(lock), "%s.lock", path);
-    c->lock_fd = open(lock, O_RDWR | O_CREAT, 0600);
-    if (c->lock_fd < 0 || flock(c->lock_fd, LOCK_EX | LOCK_NB) != 0) {
-        if (c->lock_fd >= 0) close(c->lock_fd);
+    c->lock_fd = pp_store_lock(path);
+    if (c->lock_fd < 0) {
         free(c);
         return NULL;
     }
-    hash_caller(c->caller);
+    (void)pp_caller_id(c->caller);
     return c;
 }
 
@@ -362,7 +260,7 @@ static int log_append(const pompom_chain_t *c, state_t *next,
     int fd = open(path, O_WRONLY | O_CREAT, 0600);
     if (fd < 0) return -1;
     int ok = pwrite(fd, e, LOG_ENTRY, (off_t)(next->log_count * LOG_ENTRY)) == LOG_ENTRY &&
-             full_sync(fd) == 0;
+             pp_full_sync(fd) == 0;
     close(fd);
     if (!ok) return -1;
     memcpy(next->log_head, e + LOG_BODY, 32);

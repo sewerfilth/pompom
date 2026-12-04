@@ -171,24 +171,50 @@ v1 first, then re-encrypt. The v1 sources remain on the `v1-legacy` branch.
 ## 8. Building and testing
 
     make            # libpompom.a and libpompom_beacon.a
-    make check      # BLAKE3 vectors, unit/bench, chain, stress (UDP ports 9910-9945)
+    make check      # BLAKE3 vectors, unit/bench, chain, vault, stress (UDP ports 9910-9945)
     make examples
     make ARCH=x86_64 CC="cc -arch x86_64" check     # Rosetta
 
 Programs link `libpompom.a`; beacon-only processes link `libpompom_beacon.a`.
 
-## 9. Planned, not built
+## 9. Vault (`pompom/vault.h`)
+
+A run-only dictionary, separate from a chain: `pompom_vault_score` never
+returns which answer it gave.
+
+* **Codes.** `pompom_vault_code(lower, name)` is `XXXX-XXXX-XXXX`: a one-way
+  function of the 32-byte lower key and a name, same alphabet and shape as
+  Baopai's B code. A code identifies an entry; it authorizes nothing.
+* **Table.** A fixed array of slots, every byte random from the moment the
+  file is created. `pompom_vault_enrol` turns one slot real: a secret and a
+  mark, both plausible as noise. Nothing in the file distinguishes a real
+  slot from an untouched one without the lower key and the right token.
+* **Score, not open.** `pompom_vault_score(code, token)` always returns OK.
+  With the current token it returns the entry's value and the only token
+  that will work next time; the entry's secret has already mutated. With
+  anything else — wrong token, reused token, unknown code — it returns a
+  value and next-token drawn from a shared trash bucket that the attempt
+  itself stirs, deterministically, so a given wrong answer always looks
+  the same on replay but never looks like the real one. Right or wrong,
+  the whole file is rewritten with a fresh nonce and the attempt is logged.
+* **Log.** The owner's `pompom_vault_attempts` is the only place pass and
+  fail are told apart; it is not visible to whoever is scoring.
+* **Caller.** `pp_caller_id` uses the kernel's code-directory hash
+  (`csops`) when the running binary is codesigned; otherwise BLAKE3 of the
+  executable file. Chains and the vault both use it for their logs.
+
+## 10. Planned, not built
 
 | Idea in the plan | State in v2 |
 |---|---|
-| Upper (visible) / lower (hidden) keys | Only `pompom_key_id`. There are no linked upper/lower codes. |
-| Hidden position-based registry | Not built. |
-| BLAKE3 namespace between a real and a fictional dictionary | Not built. BLAKE3 is used only for the cipher, hashing and key separation. |
-| Cascade taking its value from a secured dictionary | Not built. |
+| Upper (visible) / lower (hidden) keys | Built: `pompom/vault.h`, section 9. |
+| Hidden position-based registry | Built as the vault's slot table (section 9); not integrated with chains or sessions. |
+| BLAKE3 namespace between a real and a fictional dictionary | Built in the vault: every slot is BLAKE3 noise; a real one differs only under the lower key and token (section 9). |
+| Cascade taking its value from a secured dictionary | The dictionary now exists (the vault) but cutecontainer's `cascade.c` does not call it; still cross-repo work. |
 | Bytes on disk earmarked by the OS or pompom against replay | Only collapsing keys and re-encryption on every write; copies of old files are not detected. |
-| Every key check mutating state | Commits and failed convergence change the state file. Rejected packets and opening a chain do not. |
-| Score as a scar that traps misuse | The scar ring exists but nothing uses it. |
-| Logging the attempting executable's signature | A hash of the executable file, not an OS code signature. |
+| Every key check mutating state | Chains: commits and failed convergence change the file. The vault goes further: every score, pass or fail, rewrites it. Rejected packets and opening either do not. |
+| Score as a scar that traps misuse | The chain's scar ring still has no reader. The vault's trash bucket is the scoring/trapping piece: built, not yet linked to the scar ring. |
+| Logging the attempting executable's signature | `pp_caller_id`: the OS code-signature hash on macOS when the binary is signed, else a file hash (section 9). Other platforms still fall back to a file hash; no Windows Authenticode or Linux IMA support. |
 | Derivative keys mutating the secret | The chain root collapses. There is no hierarchy of derived keys. |
 | A `.cute` folder assembled by compilation | Not built. |
 | Large files, chunked, with LSC compression | Not built. 64 KiB per message, no compression. |
