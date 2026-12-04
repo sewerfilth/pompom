@@ -238,6 +238,18 @@ pompom_chain_t *pompom_chain_open(const char *path, const uint8_t psk[32]) {
 
 uint64_t pompom_chain_generation(const pompom_chain_t *c) { return c->st.generation; }
 
+unsigned pompom_chain_scars(const pompom_chain_t *c, uint8_t out[][32], uint64_t *generation) {
+    uint64_t g = c->st.generation;
+    unsigned have = g < POMPOM_CHAIN_SCARS ? (unsigned)g : POMPOM_CHAIN_SCARS;
+    uint64_t first = g - have;
+    for (unsigned i = 0; i < have; i++) {
+        uint64_t gen = first + i;
+        if (out) memcpy(out[i], c->st.scar[gen % POMPOM_CHAIN_SCARS], 32);
+        if (generation) generation[i] = gen;
+    }
+    return have;
+}
+
 /* ---- attempt log ---- */
 
 /* Append at the committed position and update next's head. Written before the
@@ -659,5 +671,8 @@ int pompom_chain_last_ack(const pompom_chain_t *c, uint8_t ack[POMPOM_CHAIN_ACK]
 }
 long pompom_chain_attempts(const pompom_chain_t *c, pompom_chain_attempt_t *out, size_t max) {
     (void)c; (void)out; (void)max; return -1;
+}
+unsigned pompom_chain_scars(const pompom_chain_t *c, uint8_t out[][32], uint64_t *generation) {
+    (void)c; (void)out; (void)generation; return 0;
 }
 #endif

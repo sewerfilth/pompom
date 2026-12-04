@@ -258,14 +258,14 @@ full message carried through a real forked, sandboxed child.
 | Hidden position-based registry | Built as the vault's slot table (section 9); not integrated with chains or sessions. |
 | BLAKE3 namespace between a real and a fictional dictionary | Built in the vault: every slot is BLAKE3 noise; a real one differs only under the lower key and token (section 9). |
 | Cascade taking its value from a secured dictionary | The dictionary now exists (the vault) but cutecontainer's `cascade.c` does not call it; still cross-repo work. |
-| Bytes on disk earmarked by the OS or pompom against replay | Only collapsing keys and re-encryption on every write; copies of old files are not detected. |
+| Bytes on disk earmarked by the OS or pompom against replay | Deliberately out of scope: see section 6, "Rollback." Collapsing keys and re-encrypting on every write mean a restored old file cannot be driven forward, but nothing here or anywhere in software on this machine can refuse to read a copy that is byte-for-byte a past, legitimate state, without a counter outside it (TPM, server). |
 | Every key check mutating state | Chains: commits and failed convergence change the file. The vault goes further: every score, pass or fail, rewrites it. Rejected packets and opening either do not. |
-| Score as a scar that traps misuse | The chain's scar ring still has no reader. The vault's trash bucket is the scoring/trapping piece: built, not yet linked to the scar ring. |
+| Score as a scar that traps misuse | The vault's trash bucket (section 9) is the scoring/trapping piece. The chain's scar ring now has a reader, `pompom_chain_scars` (section 5.4); the two stay separate subsystems by design — a chain's scars are a record of collapses, not a trap. |
 | Logging the attempting executable's signature | `pp_caller_id`: the OS code-signature hash on macOS when the binary is signed, else a file hash (section 9). Other platforms still fall back to a file hash; no Windows Authenticode or Linux IMA support. |
 | Derivative keys mutating the secret | Built: `pompom_vault_derive` (section 9). A child's secret descends from the parent's value at the moment of derivation; deriving spends the parent's token exactly as a passing score would. |
 | A `.cute` folder assembled by compilation | Not built. |
-| Large files, chunked, with LSC compression | Built: `pompom/largefile.h` (section 9). Splits a buffer of any size into an ordered run of sets, driven one at a time; compression is a pluggable codec the caller supplies. pompom does not ship an LSC adapter — see section 9 for why. |
-| Hypervisor-style separation | Built: `pompom/beacon_proc.h` + `tools/beacon_runner.c` (section 10). A beacon as its own process, linked only to the beacon library, with a best-effort OS sandbox. |
+| Large files, chunked, with LSC compression | Built: `pompom/largefile.h` (section 10). Splits a buffer of any size into an ordered run of sets, driven one at a time; compression is a pluggable codec the caller supplies. pompom does not ship an LSC adapter — see section 9 for why. |
+| Hypervisor-style separation | Built: `pompom/beacon_proc.h` + `tools/beacon_runner.c` (section 11). A beacon as its own process, linked only to the beacon library, with a best-effort OS sandbox. |
 | `net.h` / `dgram.h` delivering only committed messages | Not built. They do not use chains. |
 | cutecontainer relying on pompom, independent of ML-KEM | Not started. Its known encapsulation and signature breaks are unfixed. |
 | Sibling projects (chxx, latentrouter, pim, prong) on v2 | Not ported; they use v1 calls. |

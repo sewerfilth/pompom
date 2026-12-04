@@ -198,6 +198,12 @@ static int test_collapse(void) {
     ok &= pompom_chain_ack(s, bad, sizeof(bad)) == POMPOM_CHAIN_REJECTED;
     ok &= pompom_chain_ack(s, ack, sizeof(ack)) == 0;
     ok &= pompom_chain_ack(s, ack, sizeof(ack)) == POMPOM_CHAIN_REJECTED;
+    /* one collapse each: a scar at generation 0, same value both ends */
+    uint8_t s_scar[8][32], r_scar[8][32];
+    uint64_t s_gen[8], r_gen[8];
+    unsigned sn = pompom_chain_scars(s, s_scar, s_gen), rn = pompom_chain_scars(r, r_scar, r_gen);
+    ok &= sn == 1 && rn == 1 && s_gen[0] == 0 && r_gen[0] == 0 &&
+          memcmp(s_scar[0], r_scar[0], 32) == 0;
     /* the same words seal to different bytes */
     ok &= pompom_chain_seal(s, "same words", 10, capture, &b) == 0 &&
           memcmp(a.v[a.n - 1].p, b.v[b.n - 1].p, a.v[a.n - 1].len) != 0;

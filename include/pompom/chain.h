@@ -93,6 +93,13 @@ int pompom_chain_consumed(pompom_chain_t *c);
 /* The ack for the last committed set (resend it whenever the sender repeats). */
 int pompom_chain_last_ack(const pompom_chain_t *c, uint8_t ack[POMPOM_CHAIN_ACK]);
 
+/* The scar ring: a value per commit, slot (generation mod POMPOM_CHAIN_SCARS),
+ * derived from the new root and both ends' fresh randomness at that collapse.
+ * It is a record, not a trap — nothing about reading it changes state, and it
+ * says a collapse happened, not whether it was wanted. Fills up to 8, oldest
+ * first; *generation (optional) is the generation each one belongs to. */
+unsigned pompom_chain_scars(const pompom_chain_t *c, uint8_t out[][32], uint64_t *generation);
+
 /* ---- attempt log (<path>.log) ---- */
 
 typedef struct {
