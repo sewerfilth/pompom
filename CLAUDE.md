@@ -160,7 +160,8 @@ make blake3                                   # official vectors + asm vs C refe
 make chain                                    # chunk sets, beacons, atomic commit
 make vault                                     # run-only dictionary of secrets
 make largefile                                 # files over 64 KiB, chunked across sets
-make check                                    # blake3 + test + chain + vault + largefile + stress
+make beacon_proc                               # a beacon in its own sandboxed process
+make check                                    # blake3 + test + chain + vault + largefile + beacon_proc + stress
 make stress                                   # test/stress.c stress + pentests (UDP ports 9910–9945)
 make ARCH=x86_64 CC="cc -arch x86_64" stress  # x86_64 (nasm) under Rosetta on macOS
 ```

@@ -44,7 +44,7 @@ Requires: C compiler (gcc/clang), assembler (as/nasm), Make.
 
 ```
 make                # build libpompom.a
-make check          # BLAKE3 vectors, unit tests, chain/vault/largefile tests, stress suite
+make check          # BLAKE3 vectors, unit tests, chain/vault/largefile/beacon_proc tests, stress suite
 make test           # unit tests + bench
 make stress         # stress + pentests
 make examples       # host + client binaries

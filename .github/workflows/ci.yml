@@ -44,5 +44,8 @@ jobs:
       - name: Files over 64 KiB as an ordered run of sets
         run: make ARCH=${{ matrix.arch }} largefile
 
+      - name: A beacon run as its own sandboxed process
+        run: make ARCH=${{ matrix.arch }} beacon_proc
+
       - name: Run stress harness
         run: make ARCH=${{ matrix.arch }} stress

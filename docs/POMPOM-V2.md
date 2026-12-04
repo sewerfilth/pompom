@@ -171,7 +171,7 @@ v1 first, then re-encrypt. The v1 sources remain on the `v1-legacy` branch.
 ## 8. Building and testing
 
     make            # libpompom.a and libpompom_beacon.a
-    make check      # BLAKE3 vectors, unit/bench, chain, vault, largefile, stress (UDP ports 9910-9945)
+    make check      # BLAKE3 vectors, unit/bench, chain, vault, largefile, beacon_proc, stress (UDP ports 9910-9945)
     make examples
     make ARCH=x86_64 CC="cc -arch x86_64" check     # Rosetta
 
@@ -227,7 +227,30 @@ bit-exact, which is a per-deployment decision this layer should not make
 for you. Wire in `lsc_spear_stream_encode`/`decode` or `lsc_rans_encode`,
 or a plain lossless compressor, by filling in that struct.
 
-## 11. Planned, not built
+## 11. A beacon as its own process (`pompom/beacon_proc.h`)
+
+A beacon's API is already flat bytes with no pointers (section 5.5); this
+puts a process boundary at that same seam, not just a library one.
+
+`pompom_beacon_proc_open(runner_path, assignment)` forks and execs
+`tools/pompom_beacon_runner` and sends it the assignment over a pipe.
+That binary links only `libpompom_beacon.a` — the linker can show it holds
+no root key — and on the way in applies a best-effort, platform-specific
+sandbox: `SECCOMP_MODE_STRICT` on Linux (read, write, `_exit` and
+`sigreturn` on its already-open fds only, nothing else), `sandbox_init`
+with `"no-network"` on macOS. `pompom_beacon_proc_push`/`_report` then
+talk the same push/report shape as a beacon called directly, over the
+pipe. The parent process never runs the beacon's own code.
+
+What is load-bearing here is the process boundary and the flat-byte
+protocol, not the sandbox step — that part is best-effort and treated as
+such everywhere else in this document too. A VM boundary or a container
+fits the same seam; `pompom_beacon_proc.c` is the reference for wiring one
+in. Windows and Switch have no process backend (`_open` returns NULL),
+same as chains on those platforms. See `test/beacon_proc_test.c` for a
+full message carried through a real forked, sandboxed child.
+
+## 12. Planned, not built
 
 | Idea in the plan | State in v2 |
 |---|---|
@@ -242,7 +265,7 @@ or a plain lossless compressor, by filling in that struct.
 | Derivative keys mutating the secret | Built: `pompom_vault_derive` (section 9). A child's secret descends from the parent's value at the moment of derivation; deriving spends the parent's token exactly as a passing score would. |
 | A `.cute` folder assembled by compilation | Not built. |
 | Large files, chunked, with LSC compression | Built: `pompom/largefile.h` (section 9). Splits a buffer of any size into an ordered run of sets, driven one at a time; compression is a pluggable codec the caller supplies. pompom does not ship an LSC adapter — see section 9 for why. |
-| Hypervisor-style separation | Beacons are a separate library with a flat-byte boundary. No isolation is provided. |
+| Hypervisor-style separation | Built: `pompom/beacon_proc.h` + `tools/beacon_runner.c` (section 10). A beacon as its own process, linked only to the beacon library, with a best-effort OS sandbox. |
 | `net.h` / `dgram.h` delivering only committed messages | Not built. They do not use chains. |
 | cutecontainer relying on pompom, independent of ML-KEM | Not started. Its known encapsulation and signature breaks are unfixed. |
 | Sibling projects (chxx, latentrouter, pim, prong) on v2 | Not ported; they use v1 calls. |

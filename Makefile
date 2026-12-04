@@ -103,6 +103,7 @@ TEST_BIN := $(BUILDDIR)/pompom_bench
 # Examples
 HOST_BIN   := $(BUILDDIR)/pompom_host
 CLIENT_BIN := $(BUILDDIR)/pompom_client
+RUNNER_BIN := $(BUILDDIR)/pompom_beacon_runner
 
 # Stress / pentest
 STRESS_BIN := $(BUILDDIR)/pompom_stress
@@ -113,7 +114,7 @@ B3_BIN := $(BUILDDIR)/pompom_blake3
 
 all: $(TARGET) $(BEACON_LIB)
 
-examples: $(HOST_BIN) $(CLIENT_BIN) $(BUILDDIR)/pompom_chain_example
+examples: $(HOST_BIN) $(CLIENT_BIN) $(BUILDDIR)/pompom_chain_example $(RUNNER_BIN)
 
 $(BUILDDIR)/pompom_chain_example: examples/chain.c $(TARGET) $(BEACON_LIB) | $(BUILDDIR)
 	$(CC) $(CFLAGS) -o $@ $< $(TARGET) $(BEACON_LIB)
@@ -168,7 +169,7 @@ vault: $(VAULT_BIN)
 chain: $(CHAIN_BIN)
 	./$(CHAIN_BIN)
 
-check: blake3 test chain vault largefile stress
+check: blake3 test chain vault largefile beacon_proc stress
 
 $(BUILDDIR)/%.o: asm/$(ARCH)/%.$(ASM_EXT) | $(BUILDDIR)
 	$(AS) $(ASFLAGS) -o $@ $<
@@ -209,3 +210,14 @@ $(LARGEFILE_BIN): test/largefile_test.c src/largefile.c $(TARGET) $(BEACON_LIB) 
 
 largefile: $(LARGEFILE_BIN)
 	./$(LARGEFILE_BIN)
+
+$(RUNNER_BIN): tools/beacon_runner.c $(BEACON_LIB) | $(BUILDDIR)
+	$(CC) $(CFLAGS) -o $@ $< $(BEACON_LIB)
+
+PROC_BIN := $(BUILDDIR)/pompom_beacon_proc_test
+$(PROC_BIN): test/beacon_proc_test.c src/beacon_proc.c src/chain.c src/store.c $(TARGET) $(BEACON_LIB) | $(BUILDDIR)
+	$(CC) $(CFLAGS) -Isrc -DPOMPOM_CHAIN_TESTING -DRUNNER_PATH=\"$(RUNNER_BIN)\" \
+	    -o $@ test/beacon_proc_test.c src/beacon_proc.c src/chain.c src/store.c $(BEACON_LIB) $(TARGET) -lpthread
+
+beacon_proc: $(RUNNER_BIN) $(PROC_BIN)
+	./$(PROC_BIN)
