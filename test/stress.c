@@ -1599,6 +1599,8 @@ static int test_dgram_connect_start_queues(void) {
         _exit(1);
     }
 
+    /* the host answers nothing yet, so the child's first poll(0) cannot finish */
+    usleep(100000);
     int got = 0, status = 0, done = 0;
     double end = now_sec() + 7;
     while (now_sec() < end) {
