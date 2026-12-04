@@ -171,7 +171,7 @@ v1 first, then re-encrypt. The v1 sources remain on the `v1-legacy` branch.
 ## 8. Building and testing
 
     make            # libpompom.a and libpompom_beacon.a
-    make check      # BLAKE3 vectors, unit/bench, chain, vault, stress (UDP ports 9910-9945)
+    make check      # BLAKE3 vectors, unit/bench, chain, vault, largefile, stress (UDP ports 9910-9945)
     make examples
     make ARCH=x86_64 CC="cc -arch x86_64" check     # Rosetta
 
@@ -210,7 +210,24 @@ returns which answer it gave.
   (`csops`) when the running binary is codesigned; otherwise BLAKE3 of the
   executable file. Chains and the vault both use it for their logs.
 
-## 10. Planned, not built
+## 10. Large files (`pompom/largefile.h`)
+
+A chain seals at most 64 KiB at a time, one set at a time: the next seal is
+BUSY until the receiver's ack arrives. This layer drives that loop for a
+buffer of any size — split into an ordered run of pieces, each one a normal
+chain message — the same way the caller already drives a chain: step,
+wait for commit, ack, step again. See `test/largefile_test.c`.
+
+Compression is a pointer to four functions the caller supplies (`bound`,
+`compress`, `decompress`, a context), applied once to the whole buffer
+before splitting. **pompom does not ship one.** Two reasons: pompom has no
+sibling dependency by design (`CLAUDE.md`), and LSC's own codec is lossy by
+construction — it needs reconciliation layers and trained weights to reach
+bit-exact, which is a per-deployment decision this layer should not make
+for you. Wire in `lsc_spear_stream_encode`/`decode` or `lsc_rans_encode`,
+or a plain lossless compressor, by filling in that struct.
+
+## 11. Planned, not built
 
 | Idea in the plan | State in v2 |
 |---|---|
@@ -224,7 +241,7 @@ returns which answer it gave.
 | Logging the attempting executable's signature | `pp_caller_id`: the OS code-signature hash on macOS when the binary is signed, else a file hash (section 9). Other platforms still fall back to a file hash; no Windows Authenticode or Linux IMA support. |
 | Derivative keys mutating the secret | Built: `pompom_vault_derive` (section 9). A child's secret descends from the parent's value at the moment of derivation; deriving spends the parent's token exactly as a passing score would. |
 | A `.cute` folder assembled by compilation | Not built. |
-| Large files, chunked, with LSC compression | Not built. 64 KiB per message, no compression. |
+| Large files, chunked, with LSC compression | Built: `pompom/largefile.h` (section 9). Splits a buffer of any size into an ordered run of sets, driven one at a time; compression is a pluggable codec the caller supplies. pompom does not ship an LSC adapter — see section 9 for why. |
 | Hypervisor-style separation | Beacons are a separate library with a flat-byte boundary. No isolation is provided. |
 | `net.h` / `dgram.h` delivering only committed messages | Not built. They do not use chains. |
 | cutecontainer relying on pompom, independent of ML-KEM | Not started. Its known encapsulation and signature breaks are unfixed. |

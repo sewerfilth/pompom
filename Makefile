@@ -168,7 +168,7 @@ vault: $(VAULT_BIN)
 chain: $(CHAIN_BIN)
 	./$(CHAIN_BIN)
 
-check: blake3 test chain vault stress
+check: blake3 test chain vault largefile stress
 
 $(BUILDDIR)/%.o: asm/$(ARCH)/%.$(ASM_EXT) | $(BUILDDIR)
 	$(AS) $(ASFLAGS) -o $@ $<
@@ -202,3 +202,10 @@ $(BUILDDIR)/fuzz_dgram: src/dgram.c
 # Header dependencies (struct layouts are shared across TUs — a stale object
 # built against an old header silently corrupts memory).
 -include $(C_OBJ:.o=.d) $(BEACON_OBJ:.o=.d)
+
+LARGEFILE_BIN := $(BUILDDIR)/pompom_largefile_test
+$(LARGEFILE_BIN): test/largefile_test.c src/largefile.c $(TARGET) $(BEACON_LIB) | $(BUILDDIR)
+	$(CC) $(CFLAGS) -o $@ test/largefile_test.c src/largefile.c $(BEACON_LIB) $(TARGET)
+
+largefile: $(LARGEFILE_BIN)
+	./$(LARGEFILE_BIN)
