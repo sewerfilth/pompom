@@ -110,11 +110,11 @@ static int test_avalanche_plaintext(void) {
     /* For XOR cipher, ct_a ^ ct_b = plain_a ^ plain_b (only 1 bit differs).
      * This is expected — XOR ciphers don't diffuse plaintext.
      * Instead test that keystream itself has good distribution. */
-    uint8_t ks[16];
+    uint8_t ks[POMPOM_BLOCK_SIZE];
     pompom_stream_init(&st, key, nonce);
     pompom_block(&st, ks);
-    int ones = popcount_buf(ks, 16);
-    double ratio = (double)ones / (16 * 8);
+    int ones = popcount_buf(ks, sizeof(ks));
+    double ratio = (double)ones / (sizeof(ks) * 8);
 
     /* Keystream should be roughly 50% ones */
     return ratio >= 0.30 && ratio <= 0.70;
