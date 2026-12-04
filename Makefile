@@ -90,6 +90,13 @@ OBJS     := $(ASM_OBJ) $(C_OBJ)
 
 TARGET := $(BUILDDIR)/libpompom.a
 
+# The beacon library: a receive point that never sees the root key. It shares
+# only the set wire format and the hash with libpompom.
+BEACON_LIB := $(BUILDDIR)/libpompom_beacon.a
+BEACON_OBJ := $(BUILDDIR)/beacon.o $(BUILDDIR)/setwire.o
+B3_OBJ     := $(BUILDDIR)/blake3.o $(filter %/b3_core.o,$(ASM_OBJ))
+CHAIN_BIN  := $(BUILDDIR)/pompom_chain_test
+
 # Test / bench
 TEST_BIN := $(BUILDDIR)/pompom_bench
 
@@ -102,9 +109,9 @@ STRESS_BIN := $(BUILDDIR)/pompom_stress
 
 B3_BIN := $(BUILDDIR)/pompom_blake3
 
-.PHONY: all clean test stress examples blake3 fuzz fuzz-bins
+.PHONY: all clean test stress examples blake3 chain check fuzz fuzz-bins
 
-all: $(TARGET)
+all: $(TARGET) $(BEACON_LIB)
 
 examples: $(HOST_BIN) $(CLIENT_BIN)
 
@@ -132,8 +139,25 @@ test: $(TEST_BIN)
 $(TEST_BIN): test/bench.c $(TARGET) | $(BUILDDIR)
 	$(CC) $(CFLAGS) -O2 -o $@ $< $(TARGET)
 
-$(TARGET): $(OBJS) | $(BUILDDIR)
+$(TARGET): $(OBJS) $(BUILDDIR)/setwire.o | $(BUILDDIR)
+	rm -f $@
 	$(AR) $(ARFLAGS) $@ $^
+
+$(BEACON_LIB): $(BEACON_OBJ) $(B3_OBJ) | $(BUILDDIR)
+	rm -f $@
+	$(AR) $(ARFLAGS) $@ $^
+
+$(BUILDDIR)/%.o: beacon/%.c | $(BUILDDIR)
+	$(CC) $(CFLAGS) -c -o $@ $<
+
+# its own build of chain.c, with the crash-injection hook
+$(CHAIN_BIN): test/chain_test.c src/chain.c $(TARGET) $(BEACON_LIB) | $(BUILDDIR)
+	$(CC) $(CFLAGS) -Isrc -DPOMPOM_CHAIN_TESTING -o $@ test/chain_test.c src/chain.c $(BEACON_LIB) $(TARGET) -lpthread
+
+chain: $(CHAIN_BIN)
+	./$(CHAIN_BIN)
+
+check: blake3 test chain stress
 
 $(BUILDDIR)/%.o: asm/$(ARCH)/%.$(ASM_EXT) | $(BUILDDIR)
 	$(AS) $(ASFLAGS) -o $@ $<
@@ -153,7 +177,7 @@ clean:
 	rm -rf build/
 
 # libFuzzer harnesses (clang, Linux). Then: ./build/<arch>-fuzz/fuzz_<name> <corpus dir>
-FUZZERS := codec dgram net
+FUZZERS := codec dgram net set
 fuzz:
 	$(MAKE) ARCH=$(ARCH) CC=clang BUILDDIR=build/$(ARCH)-fuzz FUZZ=1 fuzz-bins
 
@@ -166,4 +190,4 @@ $(BUILDDIR)/fuzz_dgram: src/dgram.c
 
 # Header dependencies (struct layouts are shared across TUs — a stale object
 # built against an old header silently corrupts memory).
--include $(C_OBJ:.o=.d)
+-include $(C_OBJ:.o=.d) $(BEACON_OBJ:.o=.d)

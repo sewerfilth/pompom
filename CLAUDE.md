@@ -44,6 +44,28 @@ old entry on a sender repeats keystream. v2 has had no independent review.
 
 There is one cipher and no negotiation. The 8-lane cascade remains only in the padlock API.
 
+## Messages as chunk sets (`pompom/chain.h`, `pompom/beacon.h`)
+
+A transport-agnostic layer for whole messages (up to 64 KiB). The host, client and datagram APIs
+do not use it yet: they send ratcheted single packets as before.
+
+```
+seal ─► packets ─► beacons (check tag + chunk hash) ─► assembler ─► atomic commit ─► ack
+```
+
+- **All or nothing:** the set key is released only by a hash of every ciphertext chunk.
+- **Per-chunk generations:** each applied chunk advances the set's chain and re-scrambles the queue.
+- **Collapse:** a set that compiles replaces the root using the old root, every chunk and fresh
+  randomness from both ends; a ring of scar slots records it. A failed set is logged and burned.
+- **Beacons:** `libpompom_beacon.a` holds one arrival key and never the root. Assignments and
+  reports are flat bytes. The assembler rechecks everything.
+- **Atomic:** root, generation, message and log head are one encrypted file replaced by rename.
+- **Obfuscation:** the arrival tag's position is key-derived, the root is held masked in memory.
+  Neither is relied on for secrecy.
+- **Not covered:** restoring an old copy of the state file and log (needs a counter outside the
+  machine); Windows and Switch have no storage backend (create/open return NULL); no symmetric
+  design here lets someone verify without also being able to seal.
+
 ## Core rules
 
 1. **No external deps.** No OpenSSL, libsodium, or system crypto libs. Cipher, MAC and key
@@ -133,6 +155,8 @@ Requires TWO distinct compromises to breach: session key + ecosystem PSK. Mismat
 make                                          # native build (arm64 → build/arm/)
 make test                                     # test/bench.c unit tests + bench
 make blake3                                   # official vectors + asm vs C reference
+make chain                                    # chunk sets, beacons, atomic commit
+make check                                    # blake3 + test + chain + stress
 make stress                                   # test/stress.c stress + pentests (UDP ports 9910–9944)
 make ARCH=x86_64 CC="cc -arch x86_64" stress  # x86_64 (nasm) under Rosetta on macOS
 ```
@@ -146,6 +170,7 @@ Build cache path used by MoeNix: `build/.cache/pompom/libpompom.a` + `build/.cac
 - `include/pompom/` — public headers (`net.h`, `proto.h`, `mac.h`, `side.h`, `dgram.h`, `cipher.h`, …)
 - `src/cipher.c` — rolling stream; `src/blake3.c` + `asm/<arch>/b3_core.*` — BLAKE3
 - `asm/<arch>/cascade_simd.*` — 8-lane cascade (padlock API only)
+- `src/chain.c` — chunk-set sealing, assembler, commit, log; `beacon/` — beacon library + set wire format
 - `src/proto.c` — packet codec, tags, handshake, key derivation
 - `src/mac.c` + `asm/<arch>/mac_core.*` — Poly1305
 - `src/side.c` + `asm/<arch>/side_core.*` — side-channel primitives

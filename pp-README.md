@@ -80,6 +80,28 @@ first keystream block is its one-time key. Receivers verify before decrypting or
 (no key exchange, so no protection after the key leaks). The WAL stores a live key; restoring an
 old entry on a sender repeats keystream. v2 has had no independent review.
 
+## Messages as chunk sets (`pompom/chain.h`, `pompom/beacon.h`)
+
+A transport-agnostic layer for whole messages (up to 64 KiB). The host, client and datagram APIs
+do not use it yet: they send ratcheted single packets as before.
+
+```
+seal ─► packets ─► beacons (check tag + chunk hash) ─► assembler ─► atomic commit ─► ack
+```
+
+- **All or nothing:** the set key is released only by a hash of every ciphertext chunk.
+- **Per-chunk generations:** each applied chunk advances the set's chain and re-scrambles the queue.
+- **Collapse:** a set that compiles replaces the root using the old root, every chunk and fresh
+  randomness from both ends; a ring of scar slots records it. A failed set is logged and burned.
+- **Beacons:** `libpompom_beacon.a` holds one arrival key and never the root. Assignments and
+  reports are flat bytes. The assembler rechecks everything.
+- **Atomic:** root, generation, message and log head are one encrypted file replaced by rename.
+- **Obfuscation:** the arrival tag's position is key-derived, the root is held masked in memory.
+  Neither is relied on for secrecy.
+- **Not covered:** restoring an old copy of the state file and log (needs a counter outside the
+  machine); Windows and Switch have no storage backend (create/open return NULL); no symmetric
+  design here lets someone verify without also being able to seal.
+
 ## License
 
 This project is licensed under the [GNU Affero General Public License v3.0](LICENSE),
