@@ -34,12 +34,37 @@ All four are wired into `make check`. See `WHITEPAPER.md` §4,
 `THREAT-MODEL.md`, and `ARCHITECTURE.md` §7 for the claim-to-test
 mapping.
 
+Since that first pass: `lineage.h`'s match/diverge flag is now a
+tri-state (`shape_state`: matched / diverged / unanchored, not a
+boolean); it generalized into a scoped, multi-root **fabric**
+(`include/pompom/fabric.h`/`src/fabric.c`, `make fabric`, 44/44);
+both lineage and fabric gained opt-in per-entry scoring
+(`pompom_lineage_record_scored`/`pompom_fabric_record_scored`); and
+`access_token.h`'s passive expiry gained a liveness handshake
+(`include/pompom/access_handshake.h`/`src/access_handshake.c`,
+`make access_handshake`, 8/8). Two further hardening accessories,
+built from the weaknesses discussion in `THREAT-MODEL.md` and the
+`BLAKE3-MAPPING.md`/`SHA3-MAPPING.md` planning docs:
+- `include/pompom/cadence.h`/`src/cadence.c` — a SHA3-backed cadence
+  sidecar: a SHAKE256 signature over a measured, caller-supplied time
+  delta, accepted only within a tolerance ("tremor") window, keyed by
+  a direction's own value. Not a hardware identifier, not a liveness
+  challenge — see its own header comment for the distinction from
+  `access_handshake.h`. Checked by `test/cadence_test.c` (`make
+  cadence`, 15/15).
+- `include/pompom/blake3_masked.h`/`src/blake3_masked.c` — a
+  first-order boolean-masked BLAKE3 compression primitive, pinning
+  emmr-aes's masking architecture (mask the one nonlinear operation,
+  let linear ops carry masks free) onto BLAKE3's mod-2³² addition the
+  way emmr-aes already does for AES's S-box. Covers the single-chunk
+  keyed-hash shape `src/cipher.c` actually uses; does not mask
+  BLAKE3's tree hasher. A reference implementation, not yet
+  leakage-tested — see its own header comment. Checked by
+  `test/blake3_masked_test.c` (`make blake3_masked`, 11/11).
+
 What is **not** built: §8's web-hosting derivative, explicitly out of
 scope for this repo (see §8's own note — it's a separate project in
-cutestack, not pompom's to build). A follow-on refinement — widening
-`lineage.h`'s match/diverge flag from a boolean to a tri-state
-(matched / diverged / no-reference-recorded-yet) — is planned but not
-yet built; see the open item at the end of §7.2.
+cutestack, not pompom's to build).
 
 ## 1. The problem this solves
 

@@ -269,6 +269,20 @@ $(FABRIC_BIN): test/fabric_test.c $(TARGET) | $(BUILDDIR)
 fabric: $(FABRIC_BIN)
 	./$(FABRIC_BIN)
 
+CADENCE_BIN := $(BUILDDIR)/pompom_cadence_test
+$(CADENCE_BIN): test/cadence_test.c $(TARGET) | $(BUILDDIR)
+	$(CC) $(CFLAGS) -O2 -o $@ $< $(TARGET) $(LDLIBS)
+
+cadence: $(CADENCE_BIN)
+	./$(CADENCE_BIN)
+
+BLAKE3_MASKED_BIN := $(BUILDDIR)/pompom_blake3_masked_test
+$(BLAKE3_MASKED_BIN): test/blake3_masked_test.c $(TARGET) | $(BUILDDIR)
+	$(CC) $(CFLAGS) -O2 -o $@ $< $(TARGET) $(LDLIBS)
+
+blake3_masked: $(BLAKE3_MASKED_BIN)
+	./$(BLAKE3_MASKED_BIN)
+
 CLI_BIN := $(BUILDDIR)/pompom
 $(CLI_BIN): cli/pompom_cli.c $(TARGET) | $(BUILDDIR)
 	$(CC) $(CFLAGS) -O2 -o $@ $< $(TARGET) $(LDLIBS)
@@ -278,7 +292,7 @@ cli: $(CLI_BIN)
 chain: $(CHAIN_BIN)
 	./$(CHAIN_BIN)
 
-check: blake3 test chain vault vault_bind cage security churn keycard ratchet_marker lineage access_token access_handshake fabric largefile beacon_proc stress cli
+check: blake3 test chain vault vault_bind cage security churn keycard ratchet_marker lineage access_token access_handshake fabric cadence blake3_masked largefile beacon_proc stress cli
 
 $(BUILDDIR)/%.o: asm/$(ARCH)/%.$(ASM_EXT) | $(BUILDDIR)
 	$(AS) $(ASFLAGS) -o $@ $<

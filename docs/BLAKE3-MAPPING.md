@@ -118,6 +118,49 @@ conversation would need to answer before any work starts:
   already covers the other's hypothetical weakness — see the SHA3
   mapping document's own §4 for the mirror of this question.
 
+- **Pinning emmr-aes's masking architecture onto BLAKE3's ARX core —
+  a deeper dive, not yet scoped.** emmr-aes's entire design (its own
+  `DESIGN.md` §1) rests on one structural fact: three of AES's four
+  per-round steps are linear, so a mask (secret split into random
+  shares) rides through them for free, and the *whole* difficulty
+  collapses onto the one nonlinear step (SubBytes) — `rustle is the
+  whole fight`. BLAKE3's ARX round has the same split: XOR and
+  rotation are linear (masks ride free, same as AES's ShiftRows/
+  MixColumns/AddRoundKey), while **modular addition (mod 2³²) is the
+  one nonlinear operation** — carry propagation is exactly what lets
+  shares recombine, the same role AES's S-box plays. So the
+  *architecture* — isolate the nonlinear op, mask only that, pour
+  fresh mask-refresh randomness in at each nonlinear gate — transfers
+  directly.
+  What does **not** port as code: AES's nonlinearity is a GF(2) AND
+  gate, which is exactly what the Boyar–Peralta/ISW gadgets in
+  `sbox.S` are built for. BLAKE3's nonlinearity is mod-2³² addition, a
+  different algebraic object — masking it is a distinct, also-standard
+  literature (Boolean-to-arithmetic mask conversion — Goubin 2001; or
+  masked ripple/carry-save adders — Coron–Tchulkine and later
+  higher-order extensions), not a reuse of the existing AND-gadget
+  code.
+  What **does** carry over close to as-is: the mask-refresh
+  ("concrete") discipline itself; the leakage-test methodology
+  (fixed-vs-random TVLA with an unmasked sensitivity control, a
+  second-order probe, a comparative suite — `DESIGN.md` §7's harness
+  design, not its AES-specific test vectors); the entropy coat-check
+  pooling trick (`emmr_coatcheck.h`) — BLAKE3 has many more addition
+  instances per block than AES has AND gates per round, so
+  mask-refresh randomness consumption would be heavier, making the
+  ~1000×-fewer-CSPRNG-calls pooling idea directly relevant rather than
+  optional; and the hybrid partial-masking idea (mask only the
+  boundary/exposed state, run the rest unmasked) mapped onto masking
+  only the keystream-relevant adds in `src/cipher.c` rather than every
+  add at every BLAKE3 call site in §2's table.
+  Still needs, before any build: a concrete choice of
+  arithmetic-masking scheme and its order, a cost estimate given
+  BLAKE3's much higher per-block add count versus AES's per-round AND
+  count, and a decision on whether this is worth doing for BLAKE3 at
+  all given §4's still-open "is a masked variant warranted" question
+  above — this is the deeper dive into *how*, not an answer to
+  *whether*.
+
 None of the above is scheduled, scoped as a project, or approved to
 build. This document is the input to that future scoping conversation,
 not a substitute for it.

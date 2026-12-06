@@ -124,6 +124,32 @@ plan:
   security-critical footprint here (§2 above), this is arguably the
   higher-priority half of the two-primitive review, not the lower.
 
+- **Cadence sidecar — a separate signature riding the same cascade,
+  SHA3 sites only.** Raised in discussion, not yet scoped: not a
+  change to Keccak's permutation at all, but a second, parallel
+  signature computed alongside the existing SHA3 call sites (§2) —
+  conceptually the same shape as `access_handshake.c`'s
+  challenge/response MAC, except what's being bound is a **cadence**
+  (a measurement of timing behavior, taken under a stated set of
+  environmental conditions that make the measurement valid) rather
+  than a random nonce. Explicitly *not* a hardware/device identifier —
+  the thing being measured is the measurement's own validity window
+  ("was this value produced under conditions we're willing to call
+  live"), not "which machine is this." Still needs, before any build:
+    - a precise definition of what's measured and how it's sampled,
+    - what "valid environment" means well enough to check mechanically,
+    - the tremor window's width — the same replay-surface tradeoff
+      `access_handshake.h` already documents for its own tolerance
+      window applies here: anything inside the window is accepted as
+      live, so the window's width is the whole security argument.
+  This would sit *beside* SHA3's four call sites as its own accessory
+  value, not inside `src/sha3.c` itself — SHA3/SHAKE256 would be the
+  MAC construction underneath it, same role it already plays in
+  `access_handshake.c`, not something being hardened by it.
+- **BLAKE3 hardening is a separate, distinct adjustment**, out of
+  scope for this document — tracked instead as its own open question
+  in `BLAKE3-MAPPING.md` §4, not folded into the cadence idea above.
+
 None of the above is scheduled, scoped as a project, or approved to
 build. This document is the input to that future scoping conversation,
 not a substitute for it.
