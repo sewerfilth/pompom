@@ -35,6 +35,7 @@
 #include "pompom/padlock.h"
 #include "pompom/cipher.h"
 #include "pompom/accel.h"
+#include "pompom/setwire.h"
 #include "pompom/proto.h"
 #include "pompom/net.h"
 #include "pompom/stream.h"
@@ -770,6 +771,23 @@ static int test_replay_asm_vs_ref(void) {
         }
         if (a.top != b.top || a.bits != b.bits) { printf("    commit mismatch at i=%d\n", i); return 0; }
     }
+    return 1;
+}
+
+static int test_ct_eq_asm_vs_ref(void) {
+    uint64_t r = 0x9E3779B97F4A7C15ULL;
+    for (int i = 0; i < 20000; i++) {
+        uint8_t a[64], b[64];
+        size_t n = 1 + (size_t)(xs64(&r) % 64);
+        for (size_t j = 0; j < n; j++) a[j] = (uint8_t)xs64(&r);
+        memcpy(b, a, n);
+        if ((xs64(&r) & 3) == 0) b[xs64(&r) % n] ^= (uint8_t)(1 + xs64(&r) % 255);
+
+        int ra = pompom_ct_eq(a, b, n);
+        int rb = pompom_ct_eq_ref(a, b, n);
+        if (ra != rb) { printf("    mismatch at i=%d n=%zu\n", i, n); return 0; }
+    }
+    if (pompom_ct_eq(NULL, NULL, 0) != pompom_ct_eq_ref(NULL, NULL, 0)) return 0;
     return 1;
 }
 
@@ -2603,6 +2621,7 @@ int main(void) {
         /* Side channel */
         { "SIDE",   "replay window asm == C ref",      test_replay_asm_vs_ref },
         { "SIDE",   "sack merge asm == C ref",         test_sack_asm_vs_ref },
+        { "SIDE",   "ct_eq asm == C ref",              test_ct_eq_asm_vs_ref },
         { "SIDE",   "loss + reorder + dup tolerated",  test_side_loss_reorder_dup },
         { "SIDE",   "not negotiated → refused",        test_side_not_negotiated },
 

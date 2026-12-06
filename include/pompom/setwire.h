@@ -73,7 +73,12 @@ int  pompom_set_path_ok(const uint8_t set_id[POMPOM_SET_ID], unsigned count, uns
                         const uint8_t *data, size_t len,
                         const uint8_t *path, unsigned path_len, const uint8_t root[32]);
 
-/* 1 if equal. Constant time. */
+/* 1 if equal. Constant time: asm on arm64/x86_64 (asm/<arch>/ct_eq.*),
+ * a fixed instruction sequence rather than relying on a `volatile`
+ * accumulator to discourage the compiler from short-circuiting. */
 int  pompom_ct_eq(const void *a, const void *b, size_t n);
+
+/* C reference (always built; tests check the asm against this). */
+int  pompom_ct_eq_ref(const void *a, const void *b, size_t n);
 
 #endif

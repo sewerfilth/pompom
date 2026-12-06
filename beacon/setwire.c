@@ -13,12 +13,19 @@ static uint64_t get(const uint8_t *p, int n) {
     return v;
 }
 
-int pompom_ct_eq(const void *a, const void *b, size_t n) {
+int pompom_ct_eq_ref(const void *a, const void *b, size_t n) {
     const uint8_t *x = a, *y = b;
     volatile uint8_t d = 0;
     for (size_t i = 0; i < n; i++) d |= x[i] ^ y[i];
     return d == 0;
 }
+
+#if !(defined(__aarch64__) || defined(__x86_64__) || defined(_M_X64))
+/* asm/arm/ct_eq.S, asm/x86_64/ct_eq.asm provide pompom_ct_eq on those arches. */
+int pompom_ct_eq(const void *a, const void *b, size_t n) {
+    return pompom_ct_eq_ref(a, b, n);
+}
+#endif
 
 /* Where the tag sits in a packet of `len` bytes. */
 static size_t tag_offset(const uint8_t key[32], size_t len) {

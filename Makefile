@@ -126,7 +126,7 @@ TARGET := $(BUILDDIR)/libpompom.a
 # The beacon library: a receive point that never sees the root key. It shares
 # only the set wire format and the hash with libpompom.
 BEACON_LIB := $(BUILDDIR)/libpompom_beacon.a
-BEACON_OBJ := $(BUILDDIR)/beacon.o $(BUILDDIR)/setwire.o
+BEACON_OBJ := $(BUILDDIR)/beacon.o $(BUILDDIR)/setwire.o $(filter %/ct_eq.o,$(ASM_OBJ))
 B3_OBJ     := $(BUILDDIR)/blake3.o $(filter %/b3_core.o,$(ASM_OBJ))
 CHAIN_BIN  := $(BUILDDIR)/pompom_chain_test
 
