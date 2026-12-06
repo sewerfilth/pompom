@@ -127,7 +127,11 @@ KEYCARD-DATA-RATCHET.md`'s §7 delivery spec — is also built:
   governance — letting a derived manifest become its own direction
   and grow authority from inside the lineage — is a deliberate
   non-goal; a caller that wants that derives a fresh, separate
-  governance root instead.
+  governance root instead. `include/pompom/fabric.h` generalizes this
+  to many roots at once: one file, many named scopes, each its own
+  lineage with its own entry cap — for a caller tracking more than
+  one root without one-file-per-root sprawl or a single global
+  compile-time cap shared across all of them.
 - **Access tokens.** `include/pompom/access_token.h`: externalizable,
   reissuable, MAC'd by a direction's own credential, binding a
   direction id to one (root, manifest) pair with an issued/expiry
@@ -137,10 +141,10 @@ KEYCARD-DATA-RATCHET.md`'s §7 delivery spec — is also built:
   fresh window), never a re-derivation of the manifest.
 
 Each piece has its own test (`make ratchet_marker`, `make lineage`,
-`make access_token`, 15/15, 16/16, 16/16 respectively), wired into
-`make check`. Only §8 — a speculative, separate-project application
-to ephemeral, per-client web hosting — remains design-only and out of
-scope for this repo.
+`make access_token`, `make fabric`, 15/15, 16/16, 16/16, 34/34
+respectively), wired into `make check`. Only §8 — a speculative,
+separate-project application to ephemeral, per-client web hosting —
+remains design-only and out of scope for this repo.
 
 ## 5. Threat model (summary)
 

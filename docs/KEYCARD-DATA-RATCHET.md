@@ -338,6 +338,24 @@ not yet built:** widen it to a tri-state (`+1`/`0`/`-1`, one level —
 matched / unanchored / diverged), tracked as its own small piece of
 work, separate from this delivery spec.
 
+**Scoped generalization, also built:** `include/pompom/fabric.h`/
+`src/fabric.c` — a registry of registries. `lineage.h` is one file
+per root with one global entry cap; a fabric is one file holding many
+named **scopes**, each its own lineage keyed by its own root id, with
+its own entry cap set at `pompom_fabric_scope_create` time rather
+than a single compile-time constant shared across every root. Same
+strict-lineage rule, same order-independent/membership-dependent
+`find`, same duplicate-id-set rejection — `pompom_fabric_record`/
+`_find`/`_get`/`_entry_count` mirror `lineage.h`'s own four functions
+exactly, just scoped. `lineage.h`/`.c` are kept as-is, as the single-
+scope convenience shape for a caller that only ever has one root;
+`fabric.h`/`.c` are for when there's more than one. Checked by
+`test/fabric_test.c` (`make fabric`, 34/34 — the first 18 port
+`lineage_test.c`'s own cases onto one scope to confirm nothing
+regressed, the rest cover multi-scope isolation: independent roots,
+independent per-scope caps, no cross-scope collision on an identical
+direction-id set).
+
 ### 7.3 Access token layer — built
 
 A token (§5) needs at minimum:
