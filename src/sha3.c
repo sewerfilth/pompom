@@ -22,10 +22,7 @@ static inline uint64_t rotl64(uint64_t x, int n) {
     return (x << n) | (x >> (64 - n));
 }
 
-#if defined(__GNUC__) || defined(__clang__)
-__attribute__((weak))
-#endif
-void pompom_keccak_f1600(uint64_t st[25]) {
+static void keccak_f1600_core(uint64_t st[25]) {
     for (int round = 0; round < 24; round++) {
         uint64_t c[5], d[5];
         for (int x = 0; x < 5; x++)
@@ -60,6 +57,18 @@ void pompom_keccak_f1600(uint64_t st[25]) {
 
         st[0] ^= RC[round];
     }
+}
+
+/* C reference (always built; tests check the asm against this). */
+void pompom_keccak_f1600_ref(uint64_t st[25]) {
+    keccak_f1600_core(st);
+}
+
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((weak))
+#endif
+void pompom_keccak_f1600(uint64_t st[25]) {
+    keccak_f1600_core(st);
 }
 
 void pompom_sha3_256_init(pompom_sha3_ctx *ctx) {

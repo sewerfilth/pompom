@@ -36,6 +36,7 @@
 #include "pompom/cipher.h"
 #include "pompom/accel.h"
 #include "pompom/setwire.h"
+#include "pompom/sha3.h"
 #include "pompom/proto.h"
 #include "pompom/net.h"
 #include "pompom/stream.h"
@@ -771,6 +772,23 @@ static int test_replay_asm_vs_ref(void) {
         }
         if (a.top != b.top || a.bits != b.bits) { printf("    commit mismatch at i=%d\n", i); return 0; }
     }
+    return 1;
+}
+
+static int test_keccak_asm_vs_ref(void) {
+    uint64_t r = 0xBF58476D1CE4E5B9ULL;
+    for (int i = 0; i < 2000; i++) {
+        uint64_t a[25], b[25];
+        for (int j = 0; j < 25; j++) { a[j] = xs64(&r); b[j] = a[j]; }
+        pompom_keccak_f1600(a);
+        pompom_keccak_f1600_ref(b);
+        if (memcmp(a, b, sizeof(a)) != 0) { printf("    mismatch at i=%d\n", i); return 0; }
+    }
+    uint64_t zero[25]; memset(zero, 0, sizeof(zero));
+    uint64_t zero_ref[25]; memset(zero_ref, 0, sizeof(zero_ref));
+    pompom_keccak_f1600(zero);
+    pompom_keccak_f1600_ref(zero_ref);
+    if (memcmp(zero, zero_ref, sizeof(zero)) != 0) return 0;
     return 1;
 }
 
@@ -2622,6 +2640,7 @@ int main(void) {
         { "SIDE",   "replay window asm == C ref",      test_replay_asm_vs_ref },
         { "SIDE",   "sack merge asm == C ref",         test_sack_asm_vs_ref },
         { "SIDE",   "ct_eq asm == C ref",              test_ct_eq_asm_vs_ref },
+        { "HASH",   "keccak-f1600 asm == C ref",       test_keccak_asm_vs_ref },
         { "SIDE",   "loss + reorder + dup tolerated",  test_side_loss_reorder_dup },
         { "SIDE",   "not negotiated → refused",        test_side_not_negotiated },
 

@@ -33,7 +33,35 @@ Everything else in `src/*.c` is plain C, with no asm path at all. That's not
 an oversight for most of it (see §3) — but it is a real, specific gap for
 one primitive (§2).
 
-## 2. The gap: SHA3/Keccak has no asm at all
+## 2. The gap: SHA3/Keccak has no asm at all (built)
+
+**Status: built.** `asm/arm/keccak.S` + `asm/x86_64/keccak.asm`; checked
+against `pompom_keccak_f1600_ref` over 2,000 randomized states plus the
+all-zero state (`make stress`, "[HASH] keccak-f1600 asm == C ref"). `make
+check` green end to end.
+
+Correction to the claim originally made below: there is **no**
+`test/sha3_test.c` in this repo — SHA3/SHAKE256 has never had dedicated
+test-vector coverage here, only the internal-consistency checks other
+code paths happen to exercise. That's a real, separate gap from this
+asm conversion (worth its own look — the NIST SHA3/SHAKE test vectors
+are public), not something this conversion fixed.
+
+One real bug this caught, worth keeping as a cautionary note for any
+future hand-rolled asm here: the first draft of `keccak.S` packed several
+instructions per line separated by `;`, following a style that reads fine
+to a human. Clang's aarch64 integrated assembler treats `;` as a *comment*
+start, not a statement separator — so everything after the first `;` on
+each of those lines was silently dropped, no assembler error, and the
+function ran a fraction of its own logic while still returning *something*
+for every input. The asm-vs-C-reference test (§1's whole discipline) caught
+it on the first run; nothing about reading the source would have.
+`asm/x86_64/keccak.asm`'s NASM syntax has the same `;`-is-comment rule, so
+it was written one instruction per line from the start — not executed on
+this machine (no x86_64 runtime available here), but hand-audited
+instruction-by-instruction against the now-verified aarch64 version's
+identical `PI[]`/`RHO[]` constants and verified to assemble cleanly under
+`elf64`, `macho64`, and `win64`.
 
 `pompom_keccak_f1600` (`src/sha3.c`) is pompom's **second keystream
 backend** (`POMPOM_BACKEND_SHA3`, `cipher.h`) — the same tier as BLAKE3's
@@ -183,17 +211,19 @@ not scoped here as a priority.
 
 ## 5. Recommended scoping order
 
-1. **`pompom_ct_eq`, hand-written asm** (§4a) — small, safe, backs more
-   security checks than any other single function in the codebase; a
-   compiler-optimization risk to the exact property ("no timing leak") the
-   whole verify-path family depends on, not a speed concern. No leakage-
-   testing prerequisite — it's a well-understood, not-novel primitive.
-   Cheapest, highest-leverage first conversion.
-2. **SHA3/Keccak-f[1600] asm** (§2) — closes a real backend-parity gap,
-   matches the existing five-kernel pattern exactly, has an existing
-   test-vector-verified C reference to check against.
+1. **`pompom_ct_eq`, hand-written asm** (§4a) — **built.** Small, safe,
+   backs more security checks than any other single function in the
+   codebase; a compiler-optimization risk to the exact property ("no
+   timing leak") the whole verify-path family depends on, not a speed
+   concern. No leakage-testing prerequisite — a well-understood,
+   not-novel primitive.
+2. **SHA3/Keccak-f[1600] asm** (§2) — **built.** Closes a real
+   backend-parity gap, matches the existing five-kernel pattern exactly.
+   Caught one real transcription bug (the `;`-as-comment issue, §2) on
+   the first test run — direct evidence the asm-vs-C-reference discipline
+   this whole document leans on actually earns its keep.
 3. **Masked BLAKE3 addition gadget, generated or hand-written asm** (§3) —
-   gated on a leakage-testing pass of the current C algorithm first;
+   not yet built; gated on a leakage-testing pass of the current C algorithm first;
    tracked as a correctness/security project, not a performance one, and
    likely following emmr-aes's generate-from-a-verified-gate-list approach
    rather than freehand asm.

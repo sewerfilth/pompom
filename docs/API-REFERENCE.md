@@ -7,11 +7,17 @@ order. It assumes you are linking against pompom from another project, not
 reading pompom's own source.
 
 For design rationale, threat model, and open questions, see:
-- `docs/POMPOM-V2.md` — the full design document.
-- `docs/THREAT-MODEL.md` — claim-to-test mapping, what is and isn't proven.
-- `docs/WHITEPAPER.md` — the condensed public-facing writeup.
-- `docs/KEYCARD-DATA-RATCHET.md` — the keycard/lineage/access-token family in depth.
-- `docs/BLAKE3-MAPPING.md` / `docs/SHA3-MAPPING.md` — primitive-level notes.
+- `docs/working/POMPOM-V2.md` — the full design document.
+- `docs/working/THREAT-MODEL.md` — claim-to-test mapping, what is and isn't proven.
+- `docs/working/WHITEPAPER.md` — the condensed public-facing writeup.
+- `docs/working/KEYCARD-DATA-RATCHET.md` — the keycard/lineage/access-token family in depth.
+- `docs/working/BLAKE3-MAPPING.md` / `docs/working/SHA3-MAPPING.md` — primitive-level notes.
+- `docs/working/ASM-SCOPE.md` — what's asm vs. C, and why.
+- `docs/working/ARCHITECTURE.md` — the design thesis these primitives implement.
+
+`docs/working/` holds the design/planning/build-process documents — the
+record of how pompom got here. This file is the only one meant to stay a
+stable reference as those keep evolving.
 
 This document does not repeat that rationale — it tells you which header to
 include, what it buys you, and what it costs (threading, platform, lifetime
@@ -176,7 +182,7 @@ keycard machinery:
 
 A set of composable primitives for "many parties, many overlapping grants of
 access, from one shared secret root," built up from one core operation. Full
-design in `docs/KEYCARD-DATA-RATCHET.md`; here's the API surface:
+design in `docs/working/KEYCARD-DATA-RATCHET.md`; here's the API surface:
 
 - **`pompom/keycard.h`** — the core: `pompom_keycard_derive(root, directions,
   n) -> manifest`. Order-independent, membership-dependent: the same set of

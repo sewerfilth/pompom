@@ -40,6 +40,13 @@ void pompom_shake256_init(pompom_sha3_ctx *ctx);
 void pompom_shake256_absorb(pompom_sha3_ctx *ctx, const uint8_t *data, size_t len);
 void pompom_shake256_squeeze(pompom_sha3_ctx *ctx, uint8_t *out, size_t len);
 
+/* The Keccak-f[1600] permutation itself, exposed for testing the asm
+ * backend (asm/<arch>/keccak.S) against the always-built C reference.
+ * Not part of the one-shot/streaming API above — ordinary callers
+ * want the sha3_256/shake256 functions above, not this directly. */
+void pompom_keccak_f1600(uint64_t st[25]);
+void pompom_keccak_f1600_ref(uint64_t st[25]);
+
 #ifdef __cplusplus
 }
 #endif
