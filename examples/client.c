@@ -10,8 +10,23 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef _WIN32
+#include "pompom/compat.h" /* pulls in windows.h via winsock2.h */
+#else
 #include <poll.h>
+#endif
 #include "pompom/net.h"
+
+/* WSAPoll can't poll stdin (not a socket) the way this example wants —
+ * it only ever checks fd 0 here, with a 100ms timeout, so on Windows
+ * that becomes "did the console signal within 100ms", via the console
+ * input handle itself rather than a socket-shaped poll. */
+#ifdef _WIN32
+static int stdin_ready(int timeout_ms) {
+    HANDLE h = GetStdHandle(STD_INPUT_HANDLE);
+    return WaitForSingleObject(h, (DWORD)timeout_ms) == WAIT_OBJECT_0;
+}
+#endif
 
 int main(int argc, char **argv) {
     const char *host = "127.0.0.1";
@@ -34,17 +49,22 @@ int main(int argc, char **argv) {
     uint8_t buf[1500];
 
     for (;;) {
-        /* Poll both stdin and the socket */
+        /* Check for user input */
+#ifdef _WIN32
+        int ready = stdin_ready(100);
+        int have_input = ready;
+#else
         struct pollfd fds[2];
         fds[0].fd = 0;          /* stdin */
         fds[0].events = POLLIN;
         fds[1].fd = -1;         /* placeholder — we'll check client manually */
         fds[1].events = 0;
 
-        /* Check for user input */
         int ready = poll(fds, 1, 100);
+        int have_input = ready > 0 && (fds[0].revents & POLLIN);
+#endif
 
-        if (ready > 0 && (fds[0].revents & POLLIN)) {
+        if (have_input) {
             if (!fgets(line, sizeof(line), stdin))
                 break;  /* EOF */
 

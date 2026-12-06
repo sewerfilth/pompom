@@ -1,6 +1,8 @@
 #ifndef POMPOM_STORE_H
 #define POMPOM_STORE_H
-/* Internal: sealed state files, shared by chain and vault. POSIX only.
+/* Internal: sealed state files, shared by chain and vault. POSIX and
+ * Windows (win_posix.h + MoveFileEx/LockFileEx for the two primitives
+ * POSIX doesn't share: atomic replace-on-exist, advisory file locking).
  * file = magic:4 ‖ nonce:16 ‖ E(body) ‖ mac:32, replaced atomically. */
 #include <stdint.h>
 #include <stddef.h>

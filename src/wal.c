@@ -13,6 +13,9 @@
 #else
   #include <unistd.h>
 #endif
+#ifndef O_BINARY
+#define O_BINARY 0  /* POSIX has no text/binary distinction; Windows defaults to text mode without this */
+#endif
 
 /* libnx newlib declares pread/pwrite but doesn't implement them — provide implementations */
 #if defined(__SWITCH__)
@@ -33,7 +36,7 @@ ssize_t pwrite(int fd, const void *buf, size_t count, off_t offset) {
 #endif
 
 #define WAL_HDR_SZ   8
-#define WAL_VERSION  2
+#define WAL_VERSION  3  /* v3: entry gained `backend`, so recovery restores the actual keystream backend instead of defaulting to BLAKE3 */
 
 typedef struct {
     uint32_t magic;
@@ -51,6 +54,7 @@ typedef struct {
     uint8_t  nonce[POMPOM_NONCE_SIZE];
     uint64_t block;
     uint64_t generation;
+    uint8_t  backend;
     uint8_t  check[16];
 } wal_entry_t;
 
@@ -62,7 +66,7 @@ struct pompom_wal {
 };
 
 pompom_wal_t *pompom_wal_open(const char *path) {
-    int fd = open(path, O_RDWR | O_CREAT, 0600);
+    int fd = open(path, O_RDWR | O_CREAT | O_BINARY, 0600);
     if (fd < 0) return NULL;
 
     struct stat st;
@@ -117,6 +121,7 @@ int pompom_wal_checkpoint(pompom_wal_t *wal, const pompom_state_t *st) {
     memcpy(e.nonce, st->nonce, sizeof(e.nonce));
     e.block = st->block;
     e.generation = st->generation;
+    e.backend = st->backend;
     wal_check(&e, e.check);
 
     off_t pos = WAL_HDR_SZ + (off_t)wal->count * WAL_ENTRY_SZ;
@@ -142,6 +147,7 @@ int pompom_wal_recover(pompom_wal_t *wal, pompom_state_t *st) {
         memcpy(st->nonce, e.nonce, sizeof(e.nonce));
         st->block = e.block;
         st->generation = e.generation;
+        st->backend = e.backend;
         pompom_wipe(&e, sizeof(e));
         return 0;
     }

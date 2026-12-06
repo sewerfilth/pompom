@@ -1,0 +1,96 @@
+#ifndef POMPOM_LINEAGE_H
+#define POMPOM_LINEAGE_H
+
+#include <stdint.h>
+#include <stddef.h>
+#include "pompom/keycard.h"
+
+/* ================================================================
+ * Manifest lineages — docs/KEYCARD-DATA-RATCHET.md §4 / §7.2
+ *
+ * One transform root derives many manifests (§3: one per direction
+ * set). A lineage is the record of which manifests have been derived
+ * from one root, and what each one was *declared* to be for — a
+ * cage.h-shaped flat file, bookkeeping only, no secrets: an entry
+ * holds a manifest's public id, its direction-id set (public, same
+ * as a marker's — never a direction's value), and a caller-supplied
+ * shape tag (an opaque label the caller defines, e.g. "backup-v2" or
+ * "shared-with-bob"). This file never holds a root or a direction
+ * value; it is safe to keep alongside other non-secret bookkeeping.
+ *
+ * Strict lineage, not recursive governance: an entry recorded here
+ * is data about a manifest, never itself usable as a direction. A
+ * descendant manifest cannot be fed back into pompom_keycard_derive
+ * as a direction's value for a *further* derivation under this same
+ * root — lineage.h has no function that would let it. Recursive
+ * governance (a derived manifest becoming its own direction, letting
+ * authority grow without bound) is a deliberate non-goal: it keeps
+ * one root's lineage a bounded, inspectable graph instead of an
+ * open-ended one. A caller that wants a derived manifest to carry
+ * authority does so explicitly, by deriving a *new, separate*
+ * governance root over it (keycard.h's own pompom_keycard_authorize)
+ * — never implicitly through lineage bookkeeping.
+ *
+ * "Divergent" tracking (§4's "siblings, not coerced"): when a caller
+ * records a second entry for a direction-id set whose shape tag
+ * differs from the root's own declared shape (the lineage's first
+ * entry, conventionally the empty set), it is marked diverged rather
+ * than silently treated as a variant of the first. pompom_lineage_find
+ * lets a caller check whether a direction-id set was already recorded
+ * before deriving a fresh manifest for it, so divergent shapes are a
+ * deliberate caller choice, not an accident of calling derive() twice.
+ * ================================================================ */
+
+#define POMPOM_LINEAGE_SHAPE_LEN   64   /* shape tag, incl. NUL */
+#define POMPOM_LINEAGE_MAX_ENTRIES 256
+
+typedef struct {
+    uint8_t manifest[POMPOM_KEYCARD_MANIFEST_LEN];
+    uint8_t id_count;
+    uint8_t ids[POMPOM_KEYCARD_MAX_DIRECTIONS][POMPOM_KEYCARD_ID_LEN]; /* sorted, public */
+    char    shape[POMPOM_LINEAGE_SHAPE_LEN];
+    int     diverged; /* 0 = matches the root entry's shape, 1 = recorded sibling */
+} pompom_lineage_entry_t;
+
+typedef struct pompom_lineage pompom_lineage_t;
+
+/* Create a new, empty lineage file under `root_id` — a caller-chosen
+ * label for which transform root this lineage belongs to (lineage.h
+ * never stores the root itself). Fails if the file already exists.
+ * NULL on failure. */
+pompom_lineage_t *pompom_lineage_create(const char *path, const char *root_id);
+
+/* Open an existing lineage file. NULL on failure (missing, corrupt). */
+pompom_lineage_t *pompom_lineage_open(const char *path);
+
+void pompom_lineage_close(pompom_lineage_t *l);
+
+const char *pompom_lineage_root_id(const pompom_lineage_t *l);
+
+/* Records that `manifest` was derived under this root for the given
+ * (sorted-on-entry, same as keycard.h) direction-id set, declared to
+ * be `shape`. `is_root_shape` marks this entry as the lineage's own
+ * reference shape (conventionally its first entry, the empty-set
+ * manifest) — at most one entry may carry it; later entries whose
+ * `shape` differs from the reference are marked diverged (sibling),
+ * never coerced into matching it. Persisted immediately. Returns 0 on
+ * success, -1 if the id set is already recorded, the table is full,
+ * arguments are invalid, or the write failed (lineage unchanged). */
+int pompom_lineage_record(pompom_lineage_t *l,
+                          const uint8_t manifest[POMPOM_KEYCARD_MANIFEST_LEN],
+                          const uint8_t ids[][POMPOM_KEYCARD_ID_LEN], size_t n_ids,
+                          const char *shape, int is_root_shape);
+
+size_t pompom_lineage_count(const pompom_lineage_t *l);
+
+int pompom_lineage_get(const pompom_lineage_t *l, size_t idx, pompom_lineage_entry_t *out);
+
+/* Finds the entry whose direction-id set exactly matches `ids`
+ * (order-independent, same semantics as keycard.h's derive). Returns
+ * 0 and fills `out` if found, -1 if not — lets a caller check before
+ * deriving a fresh manifest for a set it may have already recorded. */
+int pompom_lineage_find(const pompom_lineage_t *l,
+                        const uint8_t ids[][POMPOM_KEYCARD_ID_LEN], size_t n_ids,
+                        pompom_lineage_entry_t *out);
+
+#endif /* POMPOM_LINEAGE_H */

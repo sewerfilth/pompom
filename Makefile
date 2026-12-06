@@ -41,6 +41,18 @@ ARFLAGS := rcs
 # Platform detection
 UNAME_S := $(shell uname -s)
 
+# OS=windows: cross-compile with a mingw-w64 toolchain, e.g.
+#   make ARCH=x86_64 OS=windows CC=x86_64-w64-mingw32-gcc AR=x86_64-w64-mingw32-ar
+#   make ARCH=x86_32 OS=windows CC=i686-w64-mingw32-gcc   AR=i686-w64-mingw32-ar
+# src/store.c now has a Windows backend (win_posix.h + MoveFileEx/
+# LockFileEx for atomic replace and advisory locking — see POMPOM-V2.md
+# section 1/13), so chain.h/vault.h are real there too, not stubs.
+# `make check`'s own targets (vault/chain/vault_bind/cage tests) still
+# assume a native POSIX host to actually *run* on — this enables
+# cross-compiling and linking them for Windows, verified separately
+# (see POMPOM-V2.md) rather than through `make check` on a POSIX box.
+OS ?= $(UNAME_S)
+
 # Architecture-specific assembler setup (only when no toolchain override)
 ifndef TOOLCHAIN
   ifeq ($(ARCH),arm)
@@ -71,6 +83,27 @@ ifndef TOOLCHAIN
       ASFLAGS := -f macho32 -DMACOS
     endif
   endif
+
+  # Windows (mingw-w64 cross-compile): nasm's PE/COFF object formats.
+  # x64_abi.inc's FUNC macro (asm/x86_64/) already emits a Win64-ABI
+  # thunk under -DWIN64; x86_32's DECL macros already underscore-prefix
+  # symbols under -DWIN32 (MS cdecl name decoration, same convention
+  # macho32 already uses for the same reason).
+  ifeq ($(OS),windows)
+    ifeq ($(ARCH),x86_64)
+      ASFLAGS := -f win64 -DWIN64 -Iasm/x86_64/
+    else ifeq ($(ARCH),x86_32)
+      ASFLAGS := -f win32 -DWIN32
+    endif
+    CFLAGS += -D_WIN32_WINNT=0x0600
+    # ws2_32 (compat.h's WSAStartup/socket calls) and bcrypt
+    # (proto.c's BCryptGenRandom) replace what MSVC's `#pragma comment
+    # (lib, ...)` would auto-link; mingw's gcc frontend doesn't act on
+    # that pragma, so link explicitly. Must come after the objects that
+    # reference them (GNU ld is single-pass over libraries), so this is
+    # appended at the end of each link command, not folded into CFLAGS.
+    LDLIBS += -lws2_32 -lbcrypt
+  endif
 endif
 
 # FUZZ=1: the instrumented build that `make fuzz` uses
@@ -83,7 +116,7 @@ ASM_SRC := $(wildcard asm/$(ARCH)/*.$(ASM_EXT))
 C_SRC   := $(wildcard src/*.c)
 
 # Objects
-BUILDDIR := build/$(ARCH)
+BUILDDIR := build/$(ARCH)$(if $(filter windows,$(OS)),-windows,)
 ASM_OBJ  := $(patsubst asm/$(ARCH)/%.$(ASM_EXT),$(BUILDDIR)/%.o,$(ASM_SRC))
 C_OBJ    := $(patsubst src/%.c,$(BUILDDIR)/%.o,$(C_SRC))
 OBJS     := $(ASM_OBJ) $(C_OBJ)
@@ -117,32 +150,32 @@ all: $(TARGET) $(BEACON_LIB)
 examples: $(HOST_BIN) $(CLIENT_BIN) $(BUILDDIR)/pompom_chain_example $(RUNNER_BIN)
 
 $(BUILDDIR)/pompom_chain_example: examples/chain.c $(TARGET) $(BEACON_LIB) | $(BUILDDIR)
-	$(CC) $(CFLAGS) -o $@ $< $(TARGET) $(BEACON_LIB)
+	$(CC) $(CFLAGS) -o $@ $< $(TARGET) $(BEACON_LIB) $(LDLIBS)
 
 
 blake3: $(B3_BIN)
 	./$(B3_BIN)
 
 $(B3_BIN): test/blake3_test.c test/blake3_vectors.h $(TARGET) | $(BUILDDIR)
-	$(CC) $(CFLAGS) -O2 -o $@ $< $(TARGET)
+	$(CC) $(CFLAGS) -O2 -o $@ $< $(TARGET) $(LDLIBS)
 
 stress: $(STRESS_BIN)
 	./$(STRESS_BIN)
 
 $(STRESS_BIN): test/stress.c $(TARGET) | $(BUILDDIR)
-	$(CC) $(CFLAGS) -O2 -o $@ $< $(TARGET)
+	$(CC) $(CFLAGS) -O2 -o $@ $< $(TARGET) $(LDLIBS)
 
 $(HOST_BIN): examples/host.c $(TARGET) | $(BUILDDIR)
-	$(CC) $(CFLAGS) -O2 -o $@ $< $(TARGET)
+	$(CC) $(CFLAGS) -O2 -o $@ $< $(TARGET) $(LDLIBS)
 
 $(CLIENT_BIN): examples/client.c $(TARGET) | $(BUILDDIR)
-	$(CC) $(CFLAGS) -O2 -o $@ $< $(TARGET)
+	$(CC) $(CFLAGS) -O2 -o $@ $< $(TARGET) $(LDLIBS)
 
 test: $(TEST_BIN)
 	./$(TEST_BIN)
 
 $(TEST_BIN): test/bench.c $(TARGET) | $(BUILDDIR)
-	$(CC) $(CFLAGS) -O2 -o $@ $< $(TARGET)
+	$(CC) $(CFLAGS) -O2 -o $@ $< $(TARGET) $(LDLIBS)
 
 $(TARGET): $(OBJS) $(BUILDDIR)/setwire.o | $(BUILDDIR)
 	rm -f $@
@@ -157,19 +190,81 @@ $(BUILDDIR)/%.o: beacon/%.c | $(BUILDDIR)
 
 # its own build of chain.c + store.c, with the crash-injection hook
 $(CHAIN_BIN): test/chain_test.c src/chain.c src/store.c $(TARGET) $(BEACON_LIB) | $(BUILDDIR)
-	$(CC) $(CFLAGS) -Isrc -DPOMPOM_CHAIN_TESTING -o $@ test/chain_test.c src/chain.c src/store.c $(BEACON_LIB) $(TARGET) -lpthread
+	$(CC) $(CFLAGS) -Isrc -DPOMPOM_CHAIN_TESTING -o $@ test/chain_test.c src/chain.c src/store.c $(BEACON_LIB) $(TARGET) -lpthread $(LDLIBS)
 
 VAULT_BIN := $(BUILDDIR)/pompom_vault_test
 $(VAULT_BIN): test/vault_test.c $(TARGET) | $(BUILDDIR)
-	$(CC) $(CFLAGS) -O2 -o $@ $< $(TARGET)
+	$(CC) $(CFLAGS) -O2 -o $@ $< $(TARGET) $(LDLIBS)
 
 vault: $(VAULT_BIN)
 	./$(VAULT_BIN)
 
+VAULT_BIND_BIN := $(BUILDDIR)/pompom_vault_bind_test
+$(VAULT_BIND_BIN): test/vault_bind_test.c $(TARGET) | $(BUILDDIR)
+	$(CC) $(CFLAGS) -O2 -o $@ $< $(TARGET) -lpthread $(LDLIBS)
+
+vault_bind: $(VAULT_BIND_BIN)
+	./$(VAULT_BIND_BIN)
+
+CAGE_BIN := $(BUILDDIR)/pompom_cage_test
+$(CAGE_BIN): test/cage_test.c $(TARGET) | $(BUILDDIR)
+	$(CC) $(CFLAGS) -O2 -o $@ $< $(TARGET) $(LDLIBS)
+
+cage: $(CAGE_BIN)
+	./$(CAGE_BIN)
+
+SECURITY_BIN := $(BUILDDIR)/pompom_security_test
+$(SECURITY_BIN): test/security_test.c $(TARGET) | $(BUILDDIR)
+	$(CC) $(CFLAGS) -O2 -o $@ $< $(TARGET) $(LDLIBS)
+
+security: $(SECURITY_BIN)
+	./$(SECURITY_BIN)
+
+CHURN_BIN := $(BUILDDIR)/pompom_churn_test
+$(CHURN_BIN): test/churn_test.c $(TARGET) | $(BUILDDIR)
+	$(CC) $(CFLAGS) -O2 -o $@ $< $(TARGET) $(LDLIBS)
+
+churn: $(CHURN_BIN)
+	./$(CHURN_BIN)
+
+KEYCARD_BIN := $(BUILDDIR)/pompom_keycard_test
+$(KEYCARD_BIN): test/keycard_test.c $(TARGET) | $(BUILDDIR)
+	$(CC) $(CFLAGS) -O2 -o $@ $< $(TARGET) $(LDLIBS)
+
+keycard: $(KEYCARD_BIN)
+	./$(KEYCARD_BIN)
+
+RATCHET_MARKER_BIN := $(BUILDDIR)/pompom_ratchet_marker_test
+$(RATCHET_MARKER_BIN): test/ratchet_marker_test.c $(TARGET) | $(BUILDDIR)
+	$(CC) $(CFLAGS) -O2 -o $@ $< $(TARGET) $(LDLIBS)
+
+ratchet_marker: $(RATCHET_MARKER_BIN)
+	./$(RATCHET_MARKER_BIN)
+
+LINEAGE_BIN := $(BUILDDIR)/pompom_lineage_test
+$(LINEAGE_BIN): test/lineage_test.c $(TARGET) | $(BUILDDIR)
+	$(CC) $(CFLAGS) -O2 -o $@ $< $(TARGET) $(LDLIBS)
+
+lineage: $(LINEAGE_BIN)
+	./$(LINEAGE_BIN)
+
+ACCESS_TOKEN_BIN := $(BUILDDIR)/pompom_access_token_test
+$(ACCESS_TOKEN_BIN): test/access_token_test.c $(TARGET) | $(BUILDDIR)
+	$(CC) $(CFLAGS) -O2 -o $@ $< $(TARGET) $(LDLIBS)
+
+access_token: $(ACCESS_TOKEN_BIN)
+	./$(ACCESS_TOKEN_BIN)
+
+CLI_BIN := $(BUILDDIR)/pompom
+$(CLI_BIN): cli/pompom_cli.c $(TARGET) | $(BUILDDIR)
+	$(CC) $(CFLAGS) -O2 -o $@ $< $(TARGET) $(LDLIBS)
+
+cli: $(CLI_BIN)
+
 chain: $(CHAIN_BIN)
 	./$(CHAIN_BIN)
 
-check: blake3 test chain vault largefile beacon_proc stress
+check: blake3 test chain vault vault_bind cage security churn keycard ratchet_marker lineage access_token largefile beacon_proc stress cli
 
 $(BUILDDIR)/%.o: asm/$(ARCH)/%.$(ASM_EXT) | $(BUILDDIR)
 	$(AS) $(ASFLAGS) -o $@ $<
@@ -196,7 +291,7 @@ fuzz:
 fuzz-bins: $(addprefix $(BUILDDIR)/fuzz_,$(FUZZERS))
 
 $(BUILDDIR)/fuzz_%: fuzz/%.c fuzz/guard.h $(TARGET) | $(BUILDDIR)
-	$(CC) $(CFLAGS) -fsanitize=fuzzer -o $@ $< $(TARGET)
+	$(CC) $(CFLAGS) -fsanitize=fuzzer -o $@ $< $(TARGET) $(LDLIBS)
 
 $(BUILDDIR)/fuzz_dgram: src/dgram.c
 
@@ -206,18 +301,18 @@ $(BUILDDIR)/fuzz_dgram: src/dgram.c
 
 LARGEFILE_BIN := $(BUILDDIR)/pompom_largefile_test
 $(LARGEFILE_BIN): test/largefile_test.c src/largefile.c $(TARGET) $(BEACON_LIB) | $(BUILDDIR)
-	$(CC) $(CFLAGS) -o $@ test/largefile_test.c src/largefile.c $(BEACON_LIB) $(TARGET)
+	$(CC) $(CFLAGS) -o $@ test/largefile_test.c src/largefile.c $(BEACON_LIB) $(TARGET) $(LDLIBS)
 
 largefile: $(LARGEFILE_BIN)
 	./$(LARGEFILE_BIN)
 
 $(RUNNER_BIN): tools/beacon_runner.c $(BEACON_LIB) | $(BUILDDIR)
-	$(CC) $(CFLAGS) -o $@ $< $(BEACON_LIB)
+	$(CC) $(CFLAGS) -o $@ $< $(BEACON_LIB) $(LDLIBS)
 
 PROC_BIN := $(BUILDDIR)/pompom_beacon_proc_test
 $(PROC_BIN): test/beacon_proc_test.c src/beacon_proc.c src/chain.c src/store.c $(TARGET) $(BEACON_LIB) | $(BUILDDIR)
 	$(CC) $(CFLAGS) -Isrc -DPOMPOM_CHAIN_TESTING -DRUNNER_PATH=\"$(RUNNER_BIN)\" \
-	    -o $@ test/beacon_proc_test.c src/beacon_proc.c src/chain.c src/store.c $(BEACON_LIB) $(TARGET) -lpthread
+	    -o $@ test/beacon_proc_test.c src/beacon_proc.c src/chain.c src/store.c $(BEACON_LIB) $(TARGET) -lpthread $(LDLIBS)
 
 beacon_proc: $(RUNNER_BIN) $(PROC_BIN)
 	./$(PROC_BIN)

@@ -9,6 +9,8 @@
 
 %ifdef MACOS
   %define DECL(x) _ %+ x
+%elifdef WIN32
+  %define DECL(x) _ %+ x
 %else
   %define DECL(x) x
 %endif

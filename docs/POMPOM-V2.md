@@ -4,8 +4,10 @@ pompom is a messaging protocol with its own rolling cipher: no external
 libraries, hot paths in assembly (arm64, x86_64) with C references. It protects
 messages in transit. It is not a long-term storage format.
 
-**This describes what the v2 code does today. It is not the whole hardening plan;
-section 9 lists what is planned and not built.**
+**For the design — the reconstruction principle behind these pieces,
+the threat model, and how an outside system composes with the vault —
+see `docs/ARCHITECTURE.md`. This document is the build, test, and API
+reference: what the v2 code does today and how to move onto it.**
 
 **v2 does not interoperate with v1.** v1's keystream exposed the cipher state, so
 16 bytes of known plaintext broke a session. Move off v1.
@@ -16,8 +18,9 @@ section 9 lists what is planned and not built.**
 |---|---|
 | Review | No independent security review. BLAKE3 is well studied; this implementation and the protocol around it are new. |
 | Tested | macOS arm64, x86_64 under Rosetta; native Linux x86_64 and i686 in CI |
-| Not tested | Windows (MSVC/MinGW), Nintendo Switch, libFuzzer runs of the v2 code |
-| No storage backend | `pompom/chain.h` on Windows and Switch: `create`/`open` return NULL |
+| Builds (mingw-w64), not yet CI-verified | Windows x86_64 and x86_32 — `libpompom.a`/`libpompom_beacon.a` and all four example binaries (`pompom_host`, `pompom_client`, `pompom_chain_example`, `pompom_beacon_runner`) build and link clean with real asm (`-f win64`/`win32`, `x64_abi.inc`'s Win64-ABI thunk, underscore-prefixed Win32 cdecl symbols), verified locally against `x86_64-w64-mingw32-gcc`/`i686-w64-mingw32-gcc`. See `make`'s `OS=windows` usage note. Not yet run under CI or on real Windows/MSVC, and not part of `make check` (see the next row). |
+| Not tested | Nintendo Switch, MSVC specifically (only mingw-w64 verified), libFuzzer runs of the v2 code |
+| Storage backend | Built on Windows: `src/store.c`, `src/vault.c`, `src/chain.c`, `src/wal.c` all gained a real Win32 path (previously each had its own `#if !defined(_WIN32)` whole-file guard, found and lifted one by one, not just store.c's). `MoveFileExA(MOVEFILE_REPLACE_EXISTING)` for atomic replace (POSIX `rename()`'s nearest equivalent there), `LockFileEx` for the advisory lock, `GetModuleFileNameA` for the executable-identity read. Caught and fixed two real bugs along the way, not just link errors: (1) a file handle from `_open` has to be closed *before* calling `MoveFileEx` on it — Windows refuses to rename a file still held open, unlike POSIX; (2) `open()` without `O_BINARY` defaults to text mode on Windows, silently corrupting any written byte sequence containing `0x0A` (inserts `\r`) — every raw `open()` writing binary state now passes `O_BINARY` (a `#define O_BINARY 0` fallback keeps POSIX builds unaffected). Verified for real, not just linked: built both x86_64 and x86_32 Windows binaries on a native x86_64 Ubuntu box (via SSH, mingw-w64 + nasm) and ran the actual `.exe` under Wine — vault create/enrol/score, a fresh-process `attempts` reopen (proving on-disk persistence, not just same-process state), and cage create/add/list all worked on both architectures. Same POSIX-only guard pattern in `src/beacon_proc.c` is untouched — that's sandboxed-process code, a different feature, not part of this fix. Switch (`__SWITCH__`) still has no backend; unrelated platform, not attempted. |
 
 ## 2. Keys
 
@@ -175,7 +178,15 @@ v1 first, then re-encrypt. The v1 sources remain on the `v1-legacy` branch.
     make examples
     make ARCH=x86_64 CC="cc -arch x86_64" check     # Rosetta
 
+    # Windows cross-compile (mingw-w64; MSVC untested). Library + examples
+    # only — `make check`'s chain/vault/largefile/beacon_proc/stress tests
+    # need src/store.c, which has no Windows backend yet (section 1).
+    make ARCH=x86_64 OS=windows CC=x86_64-w64-mingw32-gcc AR=x86_64-w64-mingw32-ar examples
+    make ARCH=x86_32 OS=windows CC=i686-w64-mingw32-gcc   AR=i686-w64-mingw32-ar   examples
+
 Programs link `libpompom.a`; beacon-only processes link `libpompom_beacon.a`.
+On Windows, programs also link `-lws2_32 -lbcrypt` (`LDLIBS`, already
+wired into the Makefile's own link rules under `OS=windows`).
 
 ## 9. Vault (`pompom/vault.h`)
 
@@ -220,6 +231,30 @@ returns which answer it gave.
 * **Caller.** `pp_caller_id` uses the kernel's code-directory hash
   (`csops`) when the running binary is codesigned; otherwise BLAKE3 of the
   executable file. Chains and the vault both use it for their logs.
+
+## 9a. Cage (`pompom/cage.h`) and the CLI/GUI
+
+A cage is a named group of vault entries, nothing more: a local
+manifest mapping a group name to a list of (member name, code) pairs,
+persisted as its own flat file next to the vault. It holds no secret —
+a code authorizes nothing by itself (section 9) — and never stores a
+token; the caller's own flow still holds and spends tokens exactly as
+without a cage. See `include/pompom/cage.h`'s header comment for why
+this stays a thin manifest rather than a new primitive, and
+`test/cage_test.c` (22 checks: create/open, add/remove/find/get,
+duplicate-name and out-of-range rejection, persistence across close
+and reopen).
+
+`cli/pompom_cli.c` (`make cli` → `build/<arch>/pompom`) is a small CLI
+over `vault.h` and `cage.h`: `pompom vault create/enrol/score/derive/
+attempts` and `pompom cage create/add/remove/list`, every secret
+moving through it as a hex string on argv/stdout — keeping that off a
+shell history is the caller's job, same as any credential-bearing CLI.
+
+`gui/pompom_app.py` is a PyQt6 app over that same CLI (no logic of its
+own beyond driving it and showing raw output) walking the full flow
+end to end: create a vault, enrol, score, derive, read the attempt
+log, then group entries into a cage. See `gui/README.md`.
 
 ## 10. Large files (`pompom/largefile.h`)
 
@@ -288,23 +323,39 @@ with no disk state of its own, where "a lost packet stalls the session"
 solved. For a message that must survive a crash, use `pompom/chain.h`
 directly, over whatever transport you have, as `examples/chain.c` does.
 
-## 13. Planned, not built
+## 13. Open v2 scope
+
+Everything below is v2 scope, not a separate wishlist to revisit later —
+section 1's "Status" is incomplete until every row here reads "Built."
+Some rows are fully built, some partly, some not started; none are
+optional extras outside v2's boundary. Keep this table current as the
+actual tracker for what v2 still owes, including the cross-repo rows
+(cascade↔vault wiring, `CC_WITH_POMPOM` on Windows) that
+`../cutecontainer/docs/CUTECONTAINER-HARDENING.md` also tracks from the
+other side, and that `docs/ARCHITECTURE.md` section 4 covers as a
+general composition pattern.
 
 | Idea in the plan | State in v2 |
 |---|---|
 | Upper (visible) / lower (hidden) keys | Built: `pompom/vault.h`, section 9. |
-| Hidden position-based registry | Built as the vault's slot table (section 9); not integrated with chains or sessions. |
+| Hidden position-based registry | Built as the vault's slot table (section 9). Integrated with sessions and chains at the one point that's actually sound: `pompom/vault_bind.h`'s `pompom_host_create_from_vault`/`pompom_chain_create_from_vault` key a long-lived host or chain from one vault score. Deliberately NOT integrated for "connect" or "reopen" — the vault mutates its secret on every score (section 9), so a second independent score of the same entry can never reproduce the first score's key; `vault_bind.h`'s own header comment and `test/vault_bind_test.c` demonstrate this directly rather than paper over it. A reconnecting client or a reopened chain needs its key delivered through some other channel; that is true of any vault client, not a gap in this wiring. |
 | BLAKE3 namespace between a real and a fictional dictionary | Built in the vault: every slot is BLAKE3 noise; a real one differs only under the lower key and token (section 9). |
-| Cascade taking its value from a secured dictionary | The dictionary now exists (the vault) but cutecontainer's `cascade.c` does not call it; still cross-repo work. |
+| Cascade taking its value from a secured dictionary | Built, cross-repo: `cc_cascade_plot_from_vault` in cutecontainer's `crypt/cascade.c`, behind its `CC_WITH_POMPOM` flag, scores a vault entry for the cascade's seed instead of taking a bare one. `tests/test_cascade_vault.c` on cutecontainer's side, 9/9. See `docs/ARCHITECTURE.md` section 4 for the general pattern this is an instance of. |
+| `CC_WITH_POMPOM` reaching Windows | Further built: pompom's storage backend (previous row) closes the half of this row that was "more fundamental" — `pompom_vault_create`/`open` now actually work on Windows, verified end to end under Wine, not just linking. One blocker remains, deliberately not worked around: pompom's Windows build is mingw-w64-verified only, never MSVC, and cutecontainer's own Windows CI builds with MSVC — an untried toolchain pairing, not a known-good one. cutecontainer's `CMakeLists.txt` refusal and `CUTECONTAINER-HARDENING.md` section 3a need a second pass to drop the now-resolved store.c half of their reasoning and keep only the toolchain-pairing half; not done yet as of this row. Closing this row fully needs either an MSVC-verified pompom build, or cutecontainer building with mingw-w64 too. |
 | Bytes on disk earmarked by the OS or pompom against replay | Deliberately out of scope: see section 6, "Rollback." Collapsing keys and re-encrypting on every write mean a restored old file cannot be driven forward, but nothing here or anywhere in software on this machine can refuse to read a copy that is byte-for-byte a past, legitimate state, without a counter outside it (TPM, server). |
 | Every key check mutating state | Chains: commits and failed convergence change the file. The vault goes further: every score, pass or fail, rewrites it. Rejected packets and opening either do not. |
 | Score as a scar that traps misuse | The vault's trash bucket (section 9) is the scoring/trapping piece. The chain's scar ring now has a reader, `pompom_chain_scars` (section 5.4); the two stay separate subsystems by design — a chain's scars are a record of collapses, not a trap. |
 | Logging the attempting executable's signature | `pp_caller_id`: the OS code-signature hash on macOS when the binary is signed, else a file hash (section 9). Other platforms still fall back to a file hash; no Windows Authenticode or Linux IMA support. |
 | Derivative keys mutating the secret | Built: `pompom_vault_derive` and, across two open vaults, `pompom_vault_derive_into` (section 9). A child's secret descends from the parent's value at the moment of derivation; deriving spends the parent's token exactly as a passing score would. |
 | Multi-vault layouts (separate Identity/Receipt/Session/Container vaults, one deriving another) | `pompom_vault_derive_into` (section 9) is the primitive this needs. A registry of vault kinds, and any automatic cross-vault scar propagation, is orchestration for the caller to build — not planned inside this library. |
-| A `.cute` folder assembled by compilation | Not built. |
+| A `.cute` folder assembled by compilation | Resolved out of pompom's scope, not built here: a `.cute` folder is cutecontainer's own format, not pompom's. If it's ever built, it belongs in cutecontainer as an optional extension (the same off-by-default, flat-sibling shape as `CC_WITH_POMPOM`/`CC_WITH_EMMR`), not inside this repo. See `../cutecontainer/docs/CUTECONTAINER-HARDENING.md`, "Future extensions" — no design exists yet, so nothing is scaffolded there either; this row stays closed on pompom's side regardless of when or whether that happens. |
 | Large files, chunked, with LSC compression | Built: `pompom/largefile.h` (section 10). Splits a buffer of any size into an ordered run of sets, driven one at a time; compression is a pluggable codec the caller supplies. pompom does not ship an LSC adapter — see section 10 for why. |
 | Hypervisor-style separation | Built: `pompom/beacon_proc.h` + `tools/beacon_runner.c` (section 11). A beacon as its own process, linked only to the beacon library, with a best-effort OS sandbox. |
 | `net.h` / `dgram.h` delivering only committed messages | Partly built: `pompom_dgram_send_whole`/`cfg.whole_message` (section 12) deliver a whole message atomically over the main channel. It does not use `pompom/chain.h` and gives no crash durability — that is a deliberate, narrower reading of this row; see section 12 for why. |
-| cutecontainer relying on pompom, independent of ML-KEM | Not started. Its known encapsulation and signature breaks are unfixed. |
-| Sibling projects (chxx, latentrouter, pim, prong) on v2 | Not ported; they use v1 calls. |
+| cutecontainer relying on pompom, independent of ML-KEM | Built, on cutecontainer's side, independent of pompom's vault specifically: its signature break is fixed (real multi-tree Schnorr, section 4 of `CUTECONTAINER-HARDENING.md`) and its encapsulation break is fixed with an in-house multi-key X25519 KEM (`crypt/cascade_kem.h`), not ML-KEM and not pompom-backed — no cutestack sibling has asymmetric EC primitives for cutecontainer to depend on instead of its own curve.c (`docs/ARCHITECTURE.md` section 4/6). `CC_WITH_POMPOM` remains a separate, optional KDF/vault-seed composition, unrelated to this fix. |
+| A second keystream backend, so pompom isn't welded to BLAKE3 | Built: `include/pompom/sha3.h`/`src/sha3.c` (pompom's own copy of the SHA3-256/SHAKE256-over-Keccak-f[1600] reference, not a sibling dependency on cutecontainer's copy, which backs its `cascade_kem`). `pompom_state_t` carries a `backend` field; `pompom_stream_init_backend(..., POMPOM_BACKEND_SHA3)` opts in, `pompom_ratchet` stays within the chosen backend's primitive for key derivation too. Not exposed as a per-session negotiated flag — see `docs/WHITEPAPER.md` section 3 for why. |
+| Threat model, security test suite, whitepaper | Built: `docs/THREAT-MODEL.md` (assets, adversary classes, a claim-to-test map), `test/security_test.c` (19/19 — backend divergence, ratchet key replacement and backward-reconstruction resistance, cage/vault at-rest plaintext-leak checks), and `docs/WHITEPAPER.md` tying the design thesis, threat model, test evidence, and real benchmark/brute-force numbers into one presentable document. `make security` runs the new suite, and it's also in `make check`'s target list — `make check` now runs clean end to end (53/53 in the stress suite; see the next row for why it didn't at first). |
+| WAL checkpoint/recover failure (self-inflicted by this session's own `backend` field) | Fixed: when `pompom_state_t` gained `uint8_t backend` (for the SHA3 keystream backend, two rows up), its size went from exactly 64 bytes to 65, so the compiler padded it to 72 — 7 trailing bytes `pompom_stream_init_backend` never zeroed, left as stack garbage. `test/bench.c`'s WAL test compares the struct's raw bytes, so a recovered (zeroed-then-field-filled) state no longer matched a freshly-initialized one even though every named field was equal — an artifact of the padding, not of WAL logic. Separately, and more importantly: `pompom_wal_checkpoint`/`_recover`'s own `wal_entry_t` had no `backend` field at all, so recovering a session would have silently resumed it under BLAKE3 even if it had been running SHA3 — a real correctness gap, not just a test artifact. Fixed both: `pompom_stream_init_backend` now `memset`s the whole struct before filling named fields (deterministic padding), and `wal_entry_t` gained its own `backend` byte, checkpointed and restored across recovery (`WAL_VERSION` bumped 2→3, since this changes the on-disk entry layout). `make test` 13/13, `make check` clean through to the CLI build. This was wrongly reported in an earlier pass as "pre-existing and unrelated" — it was introduced by this session's own backend-plurality change; corrected here. |
+| In-memory churn + overlap test, cost-efficiency estimate | Built: `test/churn_test.c` (`make churn`, also in `make check`) ratchets one state 200,000 times per backend purely in RAM (no disk I/O in the loop) and sorts the resulting keystream digests to directly check for any collision between an early and a late state's output — 0 found for both backends. Reports a deliberately rough ratchets-per-second-per-$500 figure against a stated cheap reference machine, for an order-of-magnitude "is this viable on inexpensive hardware" read, not a precise benchmark. Folded into `docs/WHITEPAPER.md` section 6. |
+| Chain mutation: additive + cipher-ratchet modes, keycard data ratchet | **Fully built**, all four §7 delivery-spec pieces plus the core mechanism: `include/pompom/keycard.h`/`src/keycard.c` — `pompom_keycard_derive` (§3's `R + {directions} → distinct manifest`), `pompom_keycard_additive` (§2.1), `pompom_keycard_direction_from_vault` (vault-compatible-not-vault-dependent bridge), and `pompom_keycard_authorize` (§7.4's core: derive-then-compare governance) — `test/keycard_test.c`, 23/23. §7.1 cipher-ratchet commit markers: `include/pompom/ratchet_marker.h`/`src/ratchet_marker.c` (`pompom_ratchet_marker_make`/`_verify`, governance-gated `pompom_ratchet_propose`) — `test/ratchet_marker_test.c`, 15/15. §7.2 manifest lineages: `include/pompom/lineage.h`/`src/lineage.c`, a `cage.h`-shaped flat registry, built **strict** (a recorded manifest can never become a direction for a further derivation under the same root — recursive governance is a deliberate non-goal, to keep a lineage's graph bounded) — `test/lineage_test.c`, 16/16. §7.3 access token layer: `include/pompom/access_token.h`/`src/access_token.c` (`pompom_access_token_issue`/`_verify`/`_reissue`, MAC'd by a direction's own value, expiry checked by the caller's own clock, reissue a wrapper not a re-derive) — `test/access_token_test.c`, 16/16. All four new test targets are folded into `make check`. Docs synced: `THREAT-MODEL.md` (new claim-to-test rows), `WHITEPAPER.md` §4, `ARCHITECTURE.md` §7, and `KEYCARD-DATA-RATCHET.md`'s own status line and §7 subsections, all updated from "spec" to "built." §8's web-hosting derivative stays explicitly a separate cutestack project, not pompom's to build. One planned follow-on, not yet built: widening `lineage.h`'s boolean match/diverge flag to a tri-state (matched / diverged / no-reference-recorded-yet), tracked separately. |
+| Sibling projects (chxx, latentrouter, pim, prong) on v2 | `prong` ported: its `PRONG_WITH_POMPOM` scramble backend now calls `pompom_stream_init` (32-byte key, 16-byte nonce) instead of the gone v1 `pompom_init`; full `make WITH_CATIME=1 WITH_POMPOM=1 WITH_EMMR=1 test` passes. `pim` ported: `pompom_host_create`/`pompom_client_connect` (gone in v2) are now `pompom_host_create_key`/`pompom_client_connect_key`; pim's own public API (`pim_server_create`, `pim_client_connect*`) widened from an 8-byte to a 32-byte key to match (a breaking change for pim's own callers, not just an internal swap — v2 has no 8-byte PSK option, section 2); verified end to end with a real client→server UDP send, not just a clean build. `chxx` ported: `src/lsc_codec.c`'s encrypted-blob path, the CLI's `-k`/`-n` hex args, and `bench/bench_pompom.c` all moved from the gone v1 `pompom_init`/`pompom_session_init`/8-byte-key to v2's `pompom_stream_init`/`pompom_session_init_key`/32-byte key (16-byte nonce) — a breaking change to chxx's own CLI contract (`-k HEX16 -n HEX8` → `-k HEX64 -n HEX32`), same shape as pim's. Verified: `codec_test` 7/7, a real CLI encrypted round trip (bit-exact), and `bench_pompom`'s atomic checks (crypt, padlock, packet codec) all `ok`. `latentrouter` ported: `LR_KEY_BYTES`/`LR_NONCE_BYTES` (used in every `key[LR_KEY_BYTES]`/`nonce[LR_NONCE_BYTES]` signature across the whole header) widened 8/4 → 32/16, and every `pompom_init` call across `latentrouter.c`/`sbox.c`/`ortho.c`/`prop.c`/`route.c`/`lr_tower.c`/`hemi.c` renamed to `pompom_stream_init`. Caught and fixed a real bug along the way: `test/monolith_usage.c` called `pompom_block` into a 16-byte buffer, which v2's 64-byte `POMPOM_BLOCK_SIZE` would have overflowed. Verified: full `make test` (14 suites, 0 failures), including seal/unseal bit-exactness, wrong-key rejection and tamper rejection against the real v2 cipher. All four siblings (`prong`, `pim`, `chxx`, `latentrouter`) are now ported. |

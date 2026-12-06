@@ -20,17 +20,36 @@
 #define POMPOM_NONCE_SIZE  16
 #define POMPOM_BLOCK_SIZE  64
 
+/* Keystream backend. Not an "algorithm agility" menu for callers to
+ * pick per-session — pompom still ships one default (BLAKE3). This
+ * exists so pompom isn't structurally welded to one primitive family:
+ * SHA3 is a sponge over Keccak-f[1600], unrelated to BLAKE3's
+ * ARX/compression-function design, so a future cryptanalytic result
+ * against one says nothing about the other. */
+#define POMPOM_BACKEND_BLAKE3 0
+#define POMPOM_BACKEND_SHA3   1
+
 typedef struct {
     uint8_t  key[POMPOM_KEY_SIZE];
     uint8_t  nonce[POMPOM_NONCE_SIZE];
     uint64_t block;        /* next keystream block under this key */
     uint64_t generation;   /* ratchets so far */
+    uint8_t  backend;      /* POMPOM_BACKEND_* */
 } pompom_state_t;
 
-/* A (key, nonce) pair must never be used for two different messages. */
+/* A (key, nonce) pair must never be used for two different messages.
+ * Uses the default backend (BLAKE3), matching pompom v2's wire format. */
 void pompom_stream_init(pompom_state_t *st,
                         const uint8_t key[POMPOM_KEY_SIZE],
                         const uint8_t nonce[POMPOM_NONCE_SIZE]);
+
+/* Same, with an explicit backend. A (key, nonce, backend) triple must
+ * never be used for two different messages; the backend is part of
+ * the wire identity, same as the key and nonce. */
+void pompom_stream_init_backend(pompom_state_t *st,
+                        const uint8_t key[POMPOM_KEY_SIZE],
+                        const uint8_t nonce[POMPOM_NONCE_SIZE],
+                        uint8_t backend);
 
 /*
  * Encrypt or decrypt `len` bytes (XOR; unauthenticated on its own).

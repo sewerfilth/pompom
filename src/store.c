@@ -3,18 +3,26 @@
 #include "pompom/setwire.h"
 #include "prand.h"
 
-#if !defined(_WIN32) && !defined(__SWITCH__)
-#include <fcntl.h>
+#if !defined(__SWITCH__)
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef _WIN32
+#include "../../shared/win_posix.h"
+#include <process.h> /* _exit */
+#else
+#include <fcntl.h>
 #include <sys/file.h>
 #include <unistd.h>
+#endif
 #ifdef __APPLE__
 #include <mach-o/dyld.h>
 /* libSystem; no public header */
 extern int csops(pid_t pid, unsigned int ops, void *useraddr, size_t usersize);
 #define PP_CS_OPS_CDHASH 5
+#endif
+#ifndef O_BINARY
+#define O_BINARY 0  /* POSIX has no text/binary distinction; Windows defaults to text mode without this */
 #endif
 
 #ifdef POMPOM_CHAIN_TESTING
@@ -24,6 +32,32 @@ static void crash_point(void) {
 }
 #else
 #define crash_point() ((void)0)
+#endif
+
+#ifdef _WIN32
+/* rename() on Windows fails if the destination exists (unlike POSIX
+ * rename, which atomically replaces it) — MoveFileExA with
+ * MOVEFILE_REPLACE_EXISTING is the actual atomic-replace primitive
+ * there. Same shape as cage.c's own Windows rename workaround. */
+static int atomic_replace(const char *from, const char *to) {
+    return MoveFileExA(from, to, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) ? 0 : -1;
+}
+/* Exclusive, non-blocking lock on the whole file — LockFileEx's
+ * nearest equivalent to flock(LOCK_EX | LOCK_NB). */
+static int lock_exclusive_nb(int fd) {
+    HANDLE h = (HANDLE)_get_osfhandle(fd);
+    if (h == INVALID_HANDLE_VALUE) return -1;
+    OVERLAPPED ov = {0};
+    return LockFileEx(h, LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0,
+                       MAXDWORD, MAXDWORD, &ov) ? 0 : -1;
+}
+#else
+static int atomic_replace(const char *from, const char *to) {
+    return rename(from, to);
+}
+static int lock_exclusive_nb(int fd) {
+    return flock(fd, LOCK_EX | LOCK_NB);
+}
 #endif
 
 static void xor_into(uint8_t *a, const uint8_t *b, size_t n) {
@@ -71,21 +105,38 @@ int pp_store_write(const char *path, const char magic[4], const uint8_t psk[32],
     pompom_b3_keyed(mac, f, 20 + len, 0, f + 20 + len, 32);
 
     snprintf(tmp, sizeof(tmp), "%s.tmp", path);
-    fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+    fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_BINARY, 0600);
     if (fd < 0) goto done;
     crash_point();
     if (write_all(fd, f, flen / 2) != 0) goto done;
     crash_point();
     if (write_all(fd, f + flen / 2, flen - flen / 2) != 0 || pp_full_sync(fd) != 0) goto done;
     crash_point();
-    if (rename(tmp, path) != 0) goto done;
+    /* Close before the rename: Windows (unlike POSIX) refuses to
+     * rename/replace a file while a handle opened via _open is still
+     * held against it — MoveFileEx fails with a sharing violation.
+     * POSIX doesn't care either way, so closing early is harmless
+     * there and required here. */
+    close(fd);
+    fd = -1;
+    if (atomic_replace(tmp, path) != 0) goto done;
     crash_point();
     ok = 0;
+#ifndef _WIN32
+    /* fsync the containing directory so the rename itself survives a
+     * crash, not just the file's own contents. NTFS's own metadata
+     * journal (plus MOVEFILE_WRITE_THROUGH above) covers the same
+     * guarantee on Windows — opening a directory with the CRT's
+     * _open/O_RDONLY, which is what this would otherwise need, isn't
+     * supported there (it needs CreateFile with backup semantics). */
     snprintf(dir, sizeof(dir), "%s", path);
     char *slash = strrchr(dir, '/');
     if (slash) slash[slash == dir] = 0; else strcpy(dir, ".");
     int dfd = open(dir, O_RDONLY);
     if (dfd >= 0) { (void)fsync(dfd); close(dfd); }
+#else
+    (void)dir;
+#endif
 done:
     if (fd >= 0) close(fd);
     pompom_wipe(enc, 32); pompom_wipe(mac, 32);
@@ -117,8 +168,8 @@ done:
 int pp_store_lock(const char *path) {
     char lock[1100];
     snprintf(lock, sizeof(lock), "%s.lock", path);
-    int fd = open(lock, O_RDWR | O_CREAT, 0600);
-    if (fd >= 0 && flock(fd, LOCK_EX | LOCK_NB) != 0) { close(fd); fd = -1; }
+    int fd = open(lock, O_RDWR | O_CREAT | O_BINARY, 0600);
+    if (fd >= 0 && lock_exclusive_nb(fd) != 0) { close(fd); fd = -1; }
     return fd;
 }
 
@@ -134,6 +185,8 @@ int pp_caller_id(uint8_t out[32]) {
     }
     uint32_t n = sizeof(exe);
     if (_NSGetExecutablePath(exe, &n) != 0) return kind;
+#elif defined(_WIN32)
+    if (GetModuleFileNameA(NULL, exe, sizeof(exe)) == 0) return kind;
 #else
     if (readlink("/proc/self/exe", exe, sizeof(exe) - 1) <= 0) return kind;
 #endif

@@ -8,9 +8,17 @@
 #include <string.h>
 #include <time.h>
 
-#if !defined(_WIN32) && !defined(__SWITCH__)
+#if !defined(__SWITCH__)
 #include <fcntl.h>
+#ifdef _WIN32
+#include "../../shared/win_posix.h" /* open/close/pwrite/fsync/ftruncate */
+#include <io.h> /* unlink */
+#else
 #include <unistd.h>
+#endif
+#ifndef O_BINARY
+#define O_BINARY 0  /* POSIX has no text/binary distinction; Windows defaults to text mode without this */
+#endif
 
 #define MAX_PKTS  (POMPOM_SET_MAX_CHUNKS + POMPOM_SET_MAX_BEACONS)
 #define QUEUE_SETS 4
@@ -269,7 +277,7 @@ static int log_append(const pompom_chain_t *c, state_t *next,
     kdf(key, "log", next->log_head, 32, e, LOG_BODY, e + LOG_BODY, 32);
     pompom_wipe(enc, 32); pompom_wipe(mac, 32); pompom_wipe(key, 32);
     snprintf(path, sizeof(path), "%s.log", c->path);
-    int fd = open(path, O_WRONLY | O_CREAT, 0600);
+    int fd = open(path, O_WRONLY | O_CREAT | O_BINARY, 0600);
     if (fd < 0) return -1;
     int ok = pwrite(fd, e, LOG_ENTRY, (off_t)(next->log_count * LOG_ENTRY)) == LOG_ENTRY &&
              pp_full_sync(fd) == 0;

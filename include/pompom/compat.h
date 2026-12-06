@@ -5,7 +5,9 @@
   #define WIN32_LEAN_AND_MEAN
   #include <winsock2.h>
   #include <ws2tcpip.h>
+  #ifdef _MSC_VER
   #pragma comment(lib, "ws2_32.lib")
+  #endif
 
   typedef SOCKET pp_socket_t;
   #define PP_INVALID_SOCKET INVALID_SOCKET
@@ -13,9 +15,12 @@
   #define pp_poll WSAPoll
   #define pp_errno WSAGetLastError()
 
-  /* Windows doesn't have ssize_t */
+  /* MSVC has no ssize_t; mingw-w64's own CRT (corecrt.h) already defines
+   * one, so defining it again here would conflict. */
+  #if !defined(__MINGW32__)
   #include <basetsd.h>
   typedef SSIZE_T ssize_t;
+  #endif
 
   static inline void pp_net_init(void) {
       static int inited = 0;

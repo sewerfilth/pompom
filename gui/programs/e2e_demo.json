@@ -1,0 +1,40 @@
+{
+  "name": "pompom end-to-end demo (vault + derive + cage)",
+  "targets": {
+    "VAULT": "vault.bin",
+    "CAGE": "cage.bin"
+  },
+  "steps": [
+    {
+      "args": ["vault", "create", "{VAULT}"],
+      "capture": {"LOWER": "^lower key[^:]*:\\s*(\\S+)"}
+    },
+    {
+      "args": ["vault", "enrol", "{VAULT}", "{LOWER}", "alice"],
+      "capture": {"CODE": "^code:\\s*(\\S+)", "TOKEN": "^token:\\s*(\\S+)"}
+    },
+    {
+      "args": ["vault", "score", "{VAULT}", "{LOWER}", "{CODE}", "{TOKEN}"],
+      "capture": {"TOKEN": "^next token:\\s*(\\S+)"}
+    },
+    {
+      "args": ["vault", "derive", "{VAULT}", "{LOWER}", "{CODE}", "{TOKEN}", "bob"],
+      "capture": {"CCODE": "^child code:\\s*(\\S+)", "CTOKEN": "^child token:\\s*(\\S+)"}
+    },
+    {
+      "args": ["vault", "attempts", "{VAULT}", "{LOWER}", "50"]
+    },
+    {
+      "args": ["cage", "create", "{CAGE}", "demo"]
+    },
+    {
+      "args": ["cage", "add", "{CAGE}", "alice", "{CODE}"]
+    },
+    {
+      "args": ["cage", "add", "{CAGE}", "bob", "{CCODE}"]
+    },
+    {
+      "args": ["cage", "list", "{CAGE}"]
+    }
+  ]
+}

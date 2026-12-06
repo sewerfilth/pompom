@@ -29,8 +29,12 @@ void pompom_vault_code(const uint8_t lower[32], const void *name, size_t len,
     pompom_wipe(key, 32); pompom_wipe(h, 32);
 }
 
-#if !defined(_WIN32) && !defined(__SWITCH__)
+#if !defined(__SWITCH__)
+#ifdef _WIN32
+#include <io.h> /* access, F_OK — real mingw-w64 CRT functions, not a shim */
+#else
 #include <unistd.h>
+#endif
 #include "prand.h"
 #include "store.h"
 
