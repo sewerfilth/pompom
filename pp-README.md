@@ -3,8 +3,8 @@
 A rolling stream cipher and authenticated, encrypted UDP messaging protocol, implemented in assembly with C wrappers. Ships as a static library (`libpompom.a`) for apps to link against.
 
 **API reference for integrators: [docs/API-REFERENCE.md](docs/API-REFERENCE.md).**
-Design/build/migration notes live in `docs/working/` (see
-[docs/working/POMPOM-V2.md](docs/working/POMPOM-V2.md)).
+Design/build/migration notes live in `docs/v2/` (see
+[docs/v2/POMPOM-V2.md](docs/v2/POMPOM-V2.md)).
 
 ## Quick start
 
