@@ -255,6 +255,13 @@ $(ACCESS_TOKEN_BIN): test/access_token_test.c $(TARGET) | $(BUILDDIR)
 access_token: $(ACCESS_TOKEN_BIN)
 	./$(ACCESS_TOKEN_BIN)
 
+ACCESS_HANDSHAKE_BIN := $(BUILDDIR)/pompom_access_handshake_test
+$(ACCESS_HANDSHAKE_BIN): test/access_handshake_test.c $(TARGET) | $(BUILDDIR)
+	$(CC) $(CFLAGS) -O2 -o $@ $< $(TARGET) $(LDLIBS)
+
+access_handshake: $(ACCESS_HANDSHAKE_BIN)
+	./$(ACCESS_HANDSHAKE_BIN)
+
 FABRIC_BIN := $(BUILDDIR)/pompom_fabric_test
 $(FABRIC_BIN): test/fabric_test.c $(TARGET) | $(BUILDDIR)
 	$(CC) $(CFLAGS) -O2 -o $@ $< $(TARGET) $(LDLIBS)
@@ -271,7 +278,7 @@ cli: $(CLI_BIN)
 chain: $(CHAIN_BIN)
 	./$(CHAIN_BIN)
 
-check: blake3 test chain vault vault_bind cage security churn keycard ratchet_marker lineage access_token fabric largefile beacon_proc stress cli
+check: blake3 test chain vault vault_bind cage security churn keycard ratchet_marker lineage access_token access_handshake fabric largefile beacon_proc stress cli
 
 $(BUILDDIR)/%.o: asm/$(ARCH)/%.$(ASM_EXT) | $(BUILDDIR)
 	$(AS) $(ASFLAGS) -o $@ $<

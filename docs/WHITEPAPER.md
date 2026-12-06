@@ -150,10 +150,11 @@ KEYCARD-DATA-RATCHET.md`'s §7 delivery spec — is also built:
   fresh window), never a re-derivation of the manifest.
 
 Each piece has its own test (`make ratchet_marker`, `make lineage`,
-`make access_token`, `make fabric`, 15/15, 16/16, 16/16, 34/34
-respectively), wired into `make check`. Only §8 — a speculative,
-separate-project application to ephemeral, per-client web hosting —
-remains design-only and out of scope for this repo.
+`make access_token`, `make access_handshake`, `make fabric`, 15/15,
+26/26, 16/16, 8/8, 44/44 respectively), wired into `make check`. Only
+§8 — a speculative, separate-project application to ephemeral,
+per-client web hosting — remains design-only and out of scope for
+this repo.
 
 ## 5. Threat model (summary)
 
@@ -316,11 +317,19 @@ orchestration builds on), and not archival storage. See
   captured direction never reveals a sibling's value or the root),
   tested directly in `keycard_test.c`; there is no freshness or
   revocation mechanism on top of it.
-- Access-token expiry depends on the verifying side actually
-  checking a timestamp — there is no liveness handshake behind it.
-  Scoped as its own future subsystem; see
-  `KEYCARD-DATA-RATCHET.md` §7.3's known-gap note.
+- Access-token expiry alone depends on the verifying side actually
+  checking a timestamp. `include/pompom/access_handshake.h` now adds
+  a challenge-response liveness check on top — a captured
+  `(token, response)` pair cannot answer a fresh, different nonce —
+  but it is one challenge-response, not a session protocol (no
+  transport security, no mutual channel authentication), it still
+  doesn't check `expires_at` itself, and nonce-replay avoidance is
+  still the verifier's own job. Expiry and the handshake are meant to
+  be used together, not as substitutes for each other.
 - A lineage or fabric file is a project file, not a trust anchor: it
-  has no integrity protection beyond surviving a crash mid-write. A
-  hand-edited or forged entry is undetectable from inside the format
-  itself; catching one is a scoring-layer problem, not yet built.
+  still has no integrity protection beyond surviving a crash
+  mid-write. `pompom_lineage_record_scored`/`pompom_fabric_record_
+  scored` now add an opt-in MAC per entry, keyed by a caller-supplied
+  key never written to the file — but an entry recorded via the
+  original, unscored `_record` still has no tamper-evidence at all;
+  scoring only protects entries a caller chose to score.

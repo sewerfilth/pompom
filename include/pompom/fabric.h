@@ -99,6 +99,17 @@ int pompom_fabric_find(const pompom_fabric_scope_t *scope,
                        const uint8_t ids[][POMPOM_KEYCARD_ID_LEN], size_t n_ids,
                        pompom_lineage_entry_t *out);
 
+/* Exactly pompom_fabric_record, but scored — see
+ * pompom_lineage_record_scored (lineage.h), which this mirrors. Use
+ * pompom_lineage_entry_verify_score (lineage.h, already visible here)
+ * on a fetched entry to check it later; fabric.h adds no verify
+ * function of its own since entries are the same
+ * pompom_lineage_entry_t type either way. */
+int pompom_fabric_record_scored(pompom_fabric_scope_t *scope, const uint8_t scoring_key[32],
+                                const uint8_t manifest[POMPOM_KEYCARD_MANIFEST_LEN],
+                                const uint8_t ids[][POMPOM_KEYCARD_ID_LEN], size_t n_ids,
+                                const char *shape, int is_root_shape);
+
 /* Persist the fabric (all scopes) to disk now. pompom_fabric_record
  * already persists on every call, same as lineage.h; this exists for
  * symmetry and for a caller that wants to force a flush after several

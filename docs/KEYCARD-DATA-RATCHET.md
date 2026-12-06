@@ -398,9 +398,26 @@ temp-file-then-rename both already have); a hand-edited or forged
 entry is undetectable from inside the file format itself, and that's
 deliberate scoping, not an oversight. Catching a faked entry is a
 **scoring** problem — the same shape `vault.h`'s `score()` already
-solves for a wrong token, by what it fails to validate, not a file-
-format problem. No scoring layer over a lineage/fabric exists yet;
-building one is future work, not part of this delivery spec.
+solves for a wrong token, by what it fails to validate, not a
+file-format problem.
+
+**Built:** `pompom_lineage_entry_t` gained a `tag` field (all-zero
+unless a caller opts in). `pompom_lineage_record_scored`
+(`lineage.h`/`.c`) and `pompom_fabric_record_scored`
+(`fabric.h`/`.c`) are exactly `_record`, but the resulting entry's
+`tag` is a MAC over its own fields, keyed by a caller-supplied
+`scoring_key` that is never written to the file. `pompom_lineage_
+entry_verify_score` recomputes that MAC and constant-time-compares it
+— 0 if the entry is intact and was scored with this exact key, -1 for
+an unscored entry, a wrong key, or a hand-edited field, same failure
+shape either way. This is opt-in per entry, not required: a caller
+that doesn't need tamper-evidence keeps using `_record` and nothing
+changes. On-disk format bumped (`POMPOM_LINEAGE_VERSION`/
+`POMPOM_FABRIC_VERSION` 2→3). `test/lineage_test.c` (`make lineage`,
+26/26) and `test/fabric_test.c` (`make fabric`, 44/44) both cover: an
+unscored entry fails verify with any key, a scored entry verifies
+with its own key and fails with a different one, and a hand-edited
+scored entry fails even against the right key.
 
 ### 7.3 Access token layer — built
 
@@ -447,14 +464,27 @@ calls `pompom_access_token_issue` again over the same
 (root, manifest, direction) with a fresh window, never touching
 `pompom_keycard_derive`.
 
-**Known gap, scoped but not designed:** a passive `expires_at`
-comparison only works if the verifying side actually performs it,
-every time, with a correct clock. The real fix is a **handshake** —
-holder and verifier confirming liveness/freshness to each other at
-the moment of use, not a timestamp field either side can forget to
-check — and that is a genuinely separate subsystem, not a signature
-change to `pompom_access_token_verify`. Tracked as its own future
-piece of work, out of this delivery spec.
+**Handshake, built:** a passive `expires_at` comparison only works if
+the verifying side actually performs it, every time, with a correct
+clock. `include/pompom/access_handshake.h`/`src/access_handshake.c`
+add the missing half: `pompom_access_challenge_make` mints a fresh
+random nonce (platform CSPRNG); `pompom_access_handshake_respond`
+(the holder's side) proves possession of `direction->value` for a
+specific token and that specific nonce via a SHAKE256 MAC;
+`pompom_access_handshake_verify` (the verifier's side) checks the
+token's own binding (calling `pompom_access_token_verify` first) and
+then the response. A captured `(token, response)` pair from an
+earlier challenge cannot answer a *different* nonce — that's the
+liveness property a static timestamp field can't provide. This is
+one challenge-response, not a session protocol: no transport
+security, no mutual channel authentication, no forward secrecy, and
+it deliberately does not check `expires_at` itself — the two are
+meant to be used together, confirmed by test (`make access_handshake`,
+8/8 — including "a captured response does not answer a different
+challenge" and "handshake alone doesn't check expiry"). Nonce replay
+(a verifier accepting the same challenge/response pair twice) is the
+verifier's own bookkeeping to avoid, same shape as expiry, stated
+explicitly in `access_handshake.h`'s own comment.
 
 ### 7.4 Governance around ratchets — built
 

@@ -1,10 +1,13 @@
 #include "pompom/lineage.h"
+#include "pompom/sha3.h"
+#include "pompom/blake3.h"
+#include "pompom/setwire.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #define POMPOM_LINEAGE_MAGIC "PLIN"
-#define POMPOM_LINEAGE_VERSION 2 /* v2: shape_state is a tri-state int8_t, not a bool */
+#define POMPOM_LINEAGE_VERSION 3 /* v3: entries carry a scoring tag */
 #define POMPOM_LINEAGE_ROOT_ID_LEN 64
 
 struct pompom_lineage {
@@ -47,6 +50,29 @@ static int ids_equal(const pompom_lineage_entry_t *e,
     return memcmp(e->ids, ids, n * POMPOM_KEYCARD_ID_LEN) == 0;
 }
 
+static void score_tag(const pompom_lineage_entry_t *e, const uint8_t scoring_key[32], uint8_t out[32]) {
+    pompom_sha3_ctx ctx;
+    pompom_shake256_init(&ctx);
+    static const char label[] = "pompom lineage entry score";
+    pompom_shake256_absorb(&ctx, (const uint8_t *)label, sizeof(label) - 1);
+    pompom_shake256_absorb(&ctx, scoring_key, 32);
+    pompom_shake256_absorb(&ctx, e->manifest, POMPOM_KEYCARD_MANIFEST_LEN);
+    pompom_shake256_absorb(&ctx, &e->id_count, 1);
+    pompom_shake256_absorb(&ctx, e->ids[0], (size_t)e->id_count * POMPOM_KEYCARD_ID_LEN);
+    pompom_shake256_absorb(&ctx, (const uint8_t *)e->shape, POMPOM_LINEAGE_SHAPE_LEN);
+    pompom_shake256_squeeze(&ctx, out, 32);
+    pompom_wipe(&ctx, sizeof(ctx));
+}
+
+int pompom_lineage_entry_verify_score(const pompom_lineage_entry_t *e, const uint8_t scoring_key[32]) {
+    if (!e || !scoring_key) return -1;
+    uint8_t want[32];
+    score_tag(e, scoring_key, want);
+    int ok = pompom_ct_eq(want, e->tag, 32);
+    pompom_wipe(want, sizeof(want));
+    return ok ? 0 : -1;
+}
+
 static int lineage_persist(const pompom_lineage_t *l) {
     char tmp[1100];
     snprintf(tmp, sizeof(tmp), "%s.tmp", l->path);
@@ -71,6 +97,7 @@ static int lineage_persist(const pompom_lineage_t *l) {
         ok = ok && fwrite(&shape_state, 1, 1, f) == 1;
         uint8_t is_reference = e->is_reference;
         ok = ok && fwrite(&is_reference, 1, 1, f) == 1;
+        ok = ok && fwrite(e->tag, 1, sizeof(e->tag), f) == sizeof(e->tag);
     }
     if (fclose(f) != 0) ok = 0;
     if (!ok) { remove(tmp); return -1; }
@@ -110,6 +137,7 @@ static pompom_lineage_t *lineage_load(const char *path) {
         uint8_t is_reference = 0;
         ok = ok && fread(&is_reference, 1, 1, f) == 1;
         e->is_reference = is_reference;
+        ok = ok && fread(e->tag, 1, sizeof(e->tag), f) == sizeof(e->tag);
     }
     fclose(f);
     if (!ok) { free(l); return NULL; }
@@ -145,10 +173,15 @@ const char *pompom_lineage_root_id(const pompom_lineage_t *l) {
     return l ? l->root_id : NULL;
 }
 
-int pompom_lineage_record(pompom_lineage_t *l,
-                          const uint8_t manifest[POMPOM_KEYCARD_MANIFEST_LEN],
-                          const uint8_t ids[][POMPOM_KEYCARD_ID_LEN], size_t n_ids,
-                          const char *shape, int is_root_shape) {
+/* Shared build logic for pompom_lineage_record/_record_scored: fills
+ * `out` with everything except `tag`, which the caller sets (or
+ * leaves zero) afterward. Returns 0 on success, -1 on any of the
+ * same rejection cases pompom_lineage_record documents. */
+static int build_entry(pompom_lineage_t *l,
+                       const uint8_t manifest[POMPOM_KEYCARD_MANIFEST_LEN],
+                       const uint8_t ids[][POMPOM_KEYCARD_ID_LEN], size_t n_ids,
+                       const char *shape, int is_root_shape,
+                       pompom_lineage_entry_t *out) {
     if (!l || !manifest || !shape) return -1;
     if (l->count >= POMPOM_LINEAGE_MAX_ENTRIES) return -1;
 
@@ -170,20 +203,43 @@ int pompom_lineage_record(pompom_lineage_t *l,
     }
     if (is_root_shape && reference_shape) return -1; /* only one reference entry allowed */
 
-    pompom_lineage_entry_t e;
-    memset(&e, 0, sizeof(e));
-    memcpy(e.manifest, manifest, POMPOM_KEYCARD_MANIFEST_LEN);
-    e.id_count = (uint8_t)n_ids;
-    memcpy(e.ids, sorted, sizeof(e.ids));
-    put_str(e.shape, sizeof(e.shape), shape);
+    memset(out, 0, sizeof(*out));
+    memcpy(out->manifest, manifest, POMPOM_KEYCARD_MANIFEST_LEN);
+    out->id_count = (uint8_t)n_ids;
+    memcpy(out->ids, sorted, sizeof(out->ids));
+    put_str(out->shape, sizeof(out->shape), shape);
     if (is_root_shape) {
-        e.is_reference = 1;
-        e.shape_state = POMPOM_LINEAGE_MATCHED; /* trivially matches itself */
+        out->is_reference = 1;
+        out->shape_state = POMPOM_LINEAGE_MATCHED; /* trivially matches itself */
     } else if (reference_shape) {
-        e.shape_state = strcmp(reference_shape, shape) == 0 ? POMPOM_LINEAGE_MATCHED : POMPOM_LINEAGE_DIVERGED;
+        out->shape_state = strcmp(reference_shape, shape) == 0 ? POMPOM_LINEAGE_MATCHED : POMPOM_LINEAGE_DIVERGED;
     } else {
-        e.shape_state = POMPOM_LINEAGE_UNANCHORED; /* no reference recorded yet */
+        out->shape_state = POMPOM_LINEAGE_UNANCHORED; /* no reference recorded yet */
     }
+    return 0;
+}
+
+int pompom_lineage_record(pompom_lineage_t *l,
+                          const uint8_t manifest[POMPOM_KEYCARD_MANIFEST_LEN],
+                          const uint8_t ids[][POMPOM_KEYCARD_ID_LEN], size_t n_ids,
+                          const char *shape, int is_root_shape) {
+    pompom_lineage_entry_t e;
+    if (build_entry(l, manifest, ids, n_ids, shape, is_root_shape, &e) != 0) return -1;
+
+    l->entries[l->count] = e;
+    l->count++;
+    if (lineage_persist(l) != 0) { l->count--; return -1; }
+    return 0;
+}
+
+int pompom_lineage_record_scored(pompom_lineage_t *l, const uint8_t scoring_key[32],
+                                 const uint8_t manifest[POMPOM_KEYCARD_MANIFEST_LEN],
+                                 const uint8_t ids[][POMPOM_KEYCARD_ID_LEN], size_t n_ids,
+                                 const char *shape, int is_root_shape) {
+    if (!scoring_key) return -1;
+    pompom_lineage_entry_t e;
+    if (build_entry(l, manifest, ids, n_ids, shape, is_root_shape, &e) != 0) return -1;
+    score_tag(&e, scoring_key, e.tag);
 
     l->entries[l->count] = e;
     l->count++;

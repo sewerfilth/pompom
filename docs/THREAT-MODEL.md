@@ -55,6 +55,11 @@ check rather than resting on the design narrative alone.
 | An access token's integrity tag is forgeable only by someone holding the direction's own `value` | the tag is SHAKE256 keyed by `direction->value`, not by anything public | `test/access_token_test.c`: "verify fails for a different direction", "tampered tag breaks verify" |
 | Access-token expiry is not self-enforcing — a token outside its own window still cryptographically verifies | `pompom_access_token_verify` never reads a clock or compares `expires_at` | `test/access_token_test.c`: "an 'expired'-looking token still verifies (caller's job to check the clock)" |
 | Reissuing an access token is a wrapper over the same binding, never a re-derivation of the manifest | `pompom_access_token_reissue` calls `pompom_access_token_issue` again with the same (root, manifest, direction) | `test/access_token_test.c`: "reissue keeps the same root/manifest/direction binding" |
+| A captured (token, response) pair from one challenge cannot answer a different challenge | the response MAC absorbs the challenge nonce itself, keyed by the direction's own value | `test/access_handshake_test.c`: "a captured response does not answer a different challenge" |
+| Responding to a handshake for the wrong direction is refused outright, not silently miscomputed | `pompom_access_handshake_respond` checks `token->direction_id` against `direction->id` before computing anything | `test/access_handshake_test.c`: "responding with the wrong direction is refused" |
+| The handshake checks the token's own binding before trusting a response, not in addition to it independently | `pompom_access_handshake_verify` calls `pompom_access_token_verify` first and fails fast if it doesn't pass | `test/access_handshake_test.c`: "genuine response against the wrong root fails" |
+| An unscored lineage/fabric entry has no tamper-evidence; a scored one does, and only with its own key | `pompom_lineage_entry_verify_score` recomputes a MAC keyed by the caller's `scoring_key`, never stored in the file | `test/lineage_test.c`/`test/fabric_test.c`: "an unscored entry fails verify with any key", "a scored entry verifies with the same key", "...fails verify with the wrong key" |
+| A hand-edited scored entry fails verify even against its own correct scoring key | the MAC covers every field recorded (manifest, id set, shape), so any edit changes what the recomputed tag should be | `test/lineage_test.c`/`test/fabric_test.c`: "a hand-edited scored entry fails verify even with the right key" |
 
 ## 4. What this model does not claim (unchanged from `ARCHITECTURE.md` §5)
 
@@ -105,18 +110,32 @@ assumed away:
   isn't a member of. There is no freshness or revocation mechanism
   here: a stolen direction that worked yesterday works today, with
   no way for this layer to tell the difference.
-- **Access-token expiry has no liveness check behind it.**
+- **Access-token expiry alone has no liveness check behind it — now
+  mitigated by a handshake, not replaced.**
   `pompom_access_token_verify` checks the tag and binding, not the
   clock (`access_token.h`'s own doc) — if the verifying side forgets
   to compare `expires_at`, or has the wrong clock, an "expired" token
-  still checks out. The real fix needs a handshake (holder and
-  verifier confirming freshness to each other at use time), which is
-  a separate subsystem, scoped but not designed or built.
-- **A lineage or fabric file is a project file, not a trust anchor.**
-  It carries no integrity protection beyond surviving a crash mid-
-  write (atomic temp-file-then-rename); a hand-edited or forged entry
-  is undetectable from inside the file format itself, by design —
-  see `lineage.h`'s own comment. Catching that is a scoring-layer
-  problem (the same shape `vault.h`'s score() already solves for
-  tokens), not something lineage.h/fabric.h try to solve themselves.
-  No such scoring layer exists yet.
+  still checks out on that check alone. `include/pompom/
+  access_handshake.h`/`src/access_handshake.c` add a challenge-
+  response: the verifier mints a fresh random nonce, the holder
+  proves live possession of the direction's own value for that
+  specific nonce, and a captured `(token, response)` pair from an
+  earlier session cannot answer a different one. This is real
+  mitigation, not a full fix: it is one challenge-response, not a
+  session protocol (no transport security, no mutual channel
+  authentication), it does not check `expires_at` itself, and nonce-
+  replay avoidance is still the verifier's own bookkeeping to do —
+  see `access_handshake.h`'s own comment for all three caveats
+  stated explicitly.
+- **A lineage or fabric file is a project file, not a trust anchor —
+  now with opt-in scoring, not file-format-level protection.**
+  It still carries no integrity protection beyond surviving a crash
+  mid-write (atomic temp-file-then-rename); a hand-edited or forged
+  entry is still undetectable from inside the file format itself, by
+  design. `pompom_lineage_record_scored`/`pompom_fabric_record_scored`
+  add an opt-in MAC per entry, keyed by a caller-supplied
+  `scoring_key` never written to the file — the same shape `vault.h`'s
+  `score()` already uses for a wrong token, by what it fails to
+  validate. An entry recorded via the original, unscored `_record`
+  still has no tamper-evidence at all; scoring only protects entries
+  a caller chose to score.

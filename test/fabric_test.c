@@ -104,6 +104,33 @@ int main(void) {
     int rdup = pompom_fabric_record(sa, manifest_ab, set_ba, 2, "primary", 0);
     CHECK("re-recording the same id set is rejected", rdup != 0);
 
+    /* Scoring, ported from lineage_test.c's own coverage. */
+    uint8_t scoring_key[32], wrong_key[32];
+    for (int i = 0; i < 32; i++) scoring_key[i] = (uint8_t)(i * 9 + 3);
+    for (int i = 0; i < 32; i++) wrong_key[i] = (uint8_t)(i * 9 + 4);
+
+    CHECK("an unscored entry fails verify with any key",
+          pompom_lineage_entry_verify_score(&e, scoring_key) != 0);
+
+    uint8_t manifest_scored[32];
+    memset(manifest_scored, 0x44, 32);
+    uint8_t set_scored[][POMPOM_KEYCARD_ID_LEN] = { { 0 } };
+    memcpy(set_scored[0], carol, POMPOM_KEYCARD_ID_LEN);
+    int rscored = pompom_fabric_record_scored(sa, scoring_key, manifest_scored, set_scored, 1, "scored-entry", 0);
+    CHECK("record_scored succeeds", rscored == 0);
+
+    pompom_lineage_entry_t e_scored;
+    pompom_fabric_find(sa, set_scored, 1, &e_scored);
+    CHECK("a scored entry verifies with the same key",
+          pompom_lineage_entry_verify_score(&e_scored, scoring_key) == 0);
+    CHECK("a scored entry fails verify with the wrong key",
+          pompom_lineage_entry_verify_score(&e_scored, wrong_key) != 0);
+
+    pompom_lineage_entry_t tampered_scored = e_scored;
+    tampered_scored.manifest[0] ^= 0xFF;
+    CHECK("a hand-edited scored entry fails verify even with the right key",
+          pompom_lineage_entry_verify_score(&tampered_scored, scoring_key) != 0);
+
     /* --- New: multi-scope coverage --- */
     pompom_fabric_scope_t *sb = pompom_fabric_scope_create(f, "tenant-B", "root-B", 2);
     CHECK("second scope create", sb != NULL);
@@ -113,7 +140,7 @@ int main(void) {
     memset(manifest_b1, 0x11, 32);
     int rb1 = pompom_fabric_record(sb, manifest_b1, set_a, 1, "primary", 1);
     CHECK("record into the second scope", rb1 == 0);
-    CHECK("second scope's entries are isolated from the first", pompom_fabric_entry_count(sb) == 1 && pompom_fabric_entry_count(sa) == 4);
+    CHECK("second scope's entries are isolated from the first", pompom_fabric_entry_count(sb) == 1 && pompom_fabric_entry_count(sa) == 5);
 
     /* tenant-B's own cap (2) is independent from tenant-A's (16). */
     uint8_t manifest_b2[32];
@@ -143,10 +170,14 @@ int main(void) {
     pompom_fabric_scope_t *sa2 = pompom_fabric_scope_open(f2, "tenant-A");
     pompom_fabric_scope_t *sb2 = pompom_fabric_scope_open(f2, "tenant-B");
     CHECK("both scopes reopen", sa2 != NULL && sb2 != NULL);
-    CHECK("tenant-A's entries persist", pompom_fabric_entry_count(sa2) == 4);
+    CHECK("tenant-A's entries persist", pompom_fabric_entry_count(sa2) == 5);
     CHECK("tenant-B's entries persist", pompom_fabric_entry_count(sb2) == 2);
     pompom_lineage_entry_t e2;
     CHECK("find after reopen", pompom_fabric_find(sa2, set_abc, 3, &e2) == 0 && e2.shape_state == POMPOM_LINEAGE_DIVERGED);
+    pompom_lineage_entry_t e_scored2;
+    CHECK("the scoring tag persists across reopen",
+          pompom_fabric_find(sa2, set_scored, 1, &e_scored2) == 0 &&
+          pompom_lineage_entry_verify_score(&e_scored2, scoring_key) == 0);
     pompom_fabric_close(f2);
     unlink(path);
 

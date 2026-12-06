@@ -68,6 +68,19 @@
  * retroactively become MATCHED or DIVERGED once one is recorded
  * later; pompom_lineage_record only classifies the entry it is
  * handed, at the time it is handed it.
+ *
+ * SCORING (the answer to "a lineage file is a project file, not a
+ * trust anchor" — this header's own earlier comment): an entry's
+ * `tag` is empty (all-zero) unless a caller opts into scoring it via
+ * pompom_lineage_record_scored, in which case `tag` is a MAC over the
+ * entry's own fields, keyed by a caller-supplied `scoring_key` that
+ * is never stored in the file. A hand-edited or forged entry cannot
+ * reproduce a valid `tag` without that key, the same way vault.h's
+ * score() catches a wrong token by what it fails to validate, not by
+ * anything the vault file format itself enforces. Scoring is opt-in,
+ * per entry, not required: a caller that doesn't need tamper-evidence
+ * keeps using the original pompom_lineage_record and the `tag` field
+ * simply stays zero and unchecked, exactly as before this was added.
  * ================================================================ */
 
 #define POMPOM_LINEAGE_SHAPE_LEN   64   /* shape tag, incl. NUL */
@@ -88,6 +101,7 @@ typedef struct {
                             * separately from shape_state so an UNANCHORED entry
                             * recorded before any reference exists is never
                             * mistaken for the reference itself later. */
+    uint8_t tag[32];      /* all-zero unless recorded via pompom_lineage_record_scored */
 } pompom_lineage_entry_t;
 
 typedef struct pompom_lineage pompom_lineage_t;
@@ -132,5 +146,25 @@ int pompom_lineage_get(const pompom_lineage_t *l, size_t idx, pompom_lineage_ent
 int pompom_lineage_find(const pompom_lineage_t *l,
                         const uint8_t ids[][POMPOM_KEYCARD_ID_LEN], size_t n_ids,
                         pompom_lineage_entry_t *out);
+
+/* Exactly pompom_lineage_record, but the resulting entry's `tag` is
+ * set to a MAC over its own fields, keyed by `scoring_key` — never
+ * stored anywhere, not even in this call's own return. Use
+ * pompom_lineage_entry_verify_score later (with the same key) to
+ * detect a hand-edited or forged entry. Same return/failure shape as
+ * pompom_lineage_record otherwise. */
+int pompom_lineage_record_scored(pompom_lineage_t *l, const uint8_t scoring_key[32],
+                                 const uint8_t manifest[POMPOM_KEYCARD_MANIFEST_LEN],
+                                 const uint8_t ids[][POMPOM_KEYCARD_ID_LEN], size_t n_ids,
+                                 const char *shape, int is_root_shape);
+
+/* Recomputes the MAC over `e`'s own fields with `scoring_key` and
+ * constant-time-compares it to `e->tag`. Returns 0 if they match
+ * (the entry is intact and was scored with this exact key), -1
+ * otherwise — including an entry that was never scored at all (its
+ * `tag` is all-zero, which will not match a genuine MAC except by
+ * negligible chance). Operates on an entry already fetched via
+ * pompom_lineage_get/_find; does not touch the lineage file itself. */
+int pompom_lineage_entry_verify_score(const pompom_lineage_entry_t *e, const uint8_t scoring_key[32]);
 
 #endif /* POMPOM_LINEAGE_H */

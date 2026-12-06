@@ -110,6 +110,39 @@ int main(void) {
     int rdup = pompom_lineage_record(l, manifest_ab, set_ba, 2, "primary", 0);
     CHECK("re-recording the same id set is rejected", rdup != 0);
 
+    /* Scoring (§7.2's "project file, not a trust anchor" answer): an
+     * entry recorded via _record (above) was never scored, so its
+     * tag is all-zero and fails verify with any key. An entry
+     * recorded via _record_scored can be verified with the same key,
+     * fails with a different key, and fails if hand-edited after the
+     * fact — exactly the tamper-evidence lineage.h's own file format
+     * doesn't provide on its own. */
+    uint8_t scoring_key[32], wrong_key[32];
+    for (int i = 0; i < 32; i++) scoring_key[i] = (uint8_t)(i * 9 + 3);
+    for (int i = 0; i < 32; i++) wrong_key[i] = (uint8_t)(i * 9 + 4);
+
+    CHECK("an unscored entry fails verify with any key",
+          pompom_lineage_entry_verify_score(&e, scoring_key) != 0);
+
+    uint8_t manifest_scored[32];
+    memset(manifest_scored, 0x44, 32);
+    uint8_t set_scored[][POMPOM_KEYCARD_ID_LEN] = { { 0 } };
+    memcpy(set_scored[0], carol, POMPOM_KEYCARD_ID_LEN);
+    int rscored = pompom_lineage_record_scored(l, scoring_key, manifest_scored, set_scored, 1, "scored-entry", 0);
+    CHECK("record_scored succeeds", rscored == 0);
+
+    pompom_lineage_entry_t e_scored;
+    pompom_lineage_find(l, set_scored, 1, &e_scored);
+    CHECK("a scored entry verifies with the same key",
+          pompom_lineage_entry_verify_score(&e_scored, scoring_key) == 0);
+    CHECK("a scored entry fails verify with the wrong key",
+          pompom_lineage_entry_verify_score(&e_scored, wrong_key) != 0);
+
+    pompom_lineage_entry_t tampered_scored = e_scored;
+    tampered_scored.manifest[0] ^= 0xFF;
+    CHECK("a hand-edited scored entry fails verify even with the right key",
+          pompom_lineage_entry_verify_score(&tampered_scored, scoring_key) != 0);
+
     /* Strict lineage: no API exists to feed a recorded manifest back
      * in as a direction's value, nor to promote an entry to a root.
      * This is enforced by lineage.h's own narrow surface, not tested
@@ -120,9 +153,13 @@ int main(void) {
     /* Reopen, verify persistence round-trips. */
     pompom_lineage_t *l2 = pompom_lineage_open(path);
     CHECK("reopen", l2 != NULL);
-    CHECK("count persists", pompom_lineage_count(l2) == 4);
+    CHECK("count persists", pompom_lineage_count(l2) == 5);
     pompom_lineage_entry_t e2;
     CHECK("find after reopen", pompom_lineage_find(l2, set_abc, 3, &e2) == 0 && e2.shape_state == POMPOM_LINEAGE_DIVERGED);
+    pompom_lineage_entry_t e_scored2;
+    CHECK("the scoring tag persists across reopen",
+          pompom_lineage_find(l2, set_scored, 1, &e_scored2) == 0 &&
+          pompom_lineage_entry_verify_score(&e_scored2, scoring_key) == 0);
     pompom_lineage_close(l2);
     unlink(path);
 
