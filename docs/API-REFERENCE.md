@@ -11,14 +11,18 @@ For design rationale, threat model, and open questions, see:
 - `docs/v2/THREAT-MODEL.md` — claim-to-test mapping, what is and isn't proven.
 - `docs/v2/WHITEPAPER.md` — the condensed public-facing writeup.
 - `docs/v2/KEYCARD-DATA-RATCHET.md` — the keycard/lineage/access-token family in depth.
-- `docs/v2/BLAKE3-MAPPING.md` / `docs/v2/SHA3-MAPPING.md` — primitive-level notes.
-- `docs/v2/ASM-SCOPE.md` — what's asm vs. C, and why.
 - `docs/v2/ARCHITECTURE.md` — the design thesis these primitives implement.
+- `docs/v2/MOENIX-MIGRATION.md` — migration notes.
+- `docs/working/ASM-SCOPE.md` — what's asm vs. C, scoped but still in progress.
+- `docs/working/BLAKE3-MAPPING.md` / `docs/working/SHA3-MAPPING.md` —
+  primitive-level planning notes, not yet a scoped project.
 
-`docs/v2/` holds pompom v2's canonical design, threat-model, and
-build/migration documentation. This file is the integrator-facing
-companion to it — read `docs/v2/` for rationale and depth, this one for
-"which header do I include."
+`docs/v2/` holds pompom v2's canonical, built design/threat-model/build
+documentation. `docs/working/` holds planning and scoping documents for
+work that hasn't been finished or formally scoped yet — read them as
+in-progress, not as settled fact the way `docs/v2/` is. This file is the
+integrator-facing companion to both — read those for rationale and depth,
+this one for "which header do I include."
 
 This document does not repeat that rationale — it tells you which header to
 include, what it buys you, and what it costs (threading, platform, lifetime
