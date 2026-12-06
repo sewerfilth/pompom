@@ -39,17 +39,39 @@
  * lets a caller check whether a direction-id set was already recorded
  * before deriving a fresh manifest for it, so divergent shapes are a
  * deliberate caller choice, not an accident of calling derive() twice.
+ *
+ * `shape_state` is a tri-state, not a boolean: "matches the recorded
+ * reference shape" and "no reference shape has been recorded in this
+ * lineage yet" are different facts and must not read as the same
+ * value. MATCHED means a reference shape exists and this entry's
+ * shape equals it; DIVERGED means a reference shape exists and this
+ * entry's differs; UNANCHORED means no reference shape (an
+ * is_root_shape=1 entry) has been recorded in this lineage at all —
+ * this entry cannot yet be judged to match or diverge from anything.
+ * An UNANCHORED entry recorded before any reference exists does not
+ * retroactively become MATCHED or DIVERGED once one is recorded
+ * later; pompom_lineage_record only classifies the entry it is
+ * handed, at the time it is handed it.
  * ================================================================ */
 
 #define POMPOM_LINEAGE_SHAPE_LEN   64   /* shape tag, incl. NUL */
 #define POMPOM_LINEAGE_MAX_ENTRIES 256
+
+#define POMPOM_LINEAGE_MATCHED     1  /* same shape as this lineage's reference entry */
+#define POMPOM_LINEAGE_UNANCHORED  0  /* no reference shape recorded in this lineage yet */
+#define POMPOM_LINEAGE_DIVERGED   (-1) /* different shape than this lineage's reference entry */
 
 typedef struct {
     uint8_t manifest[POMPOM_KEYCARD_MANIFEST_LEN];
     uint8_t id_count;
     uint8_t ids[POMPOM_KEYCARD_MAX_DIRECTIONS][POMPOM_KEYCARD_ID_LEN]; /* sorted, public */
     char    shape[POMPOM_LINEAGE_SHAPE_LEN];
-    int     diverged; /* 0 = matches the root entry's shape, 1 = recorded sibling */
+    int8_t  shape_state;  /* POMPOM_LINEAGE_MATCHED / _UNANCHORED / _DIVERGED */
+    uint8_t is_reference; /* 1 iff this is the lineage's designated reference entry
+                            * (the one is_root_shape=1 was passed for) — tracked
+                            * separately from shape_state so an UNANCHORED entry
+                            * recorded before any reference exists is never
+                            * mistaken for the reference itself later. */
 } pompom_lineage_entry_t;
 
 typedef struct pompom_lineage pompom_lineage_t;
@@ -71,11 +93,13 @@ const char *pompom_lineage_root_id(const pompom_lineage_t *l);
  * (sorted-on-entry, same as keycard.h) direction-id set, declared to
  * be `shape`. `is_root_shape` marks this entry as the lineage's own
  * reference shape (conventionally its first entry, the empty-set
- * manifest) — at most one entry may carry it; later entries whose
- * `shape` differs from the reference are marked diverged (sibling),
- * never coerced into matching it. Persisted immediately. Returns 0 on
- * success, -1 if the id set is already recorded, the table is full,
- * arguments are invalid, or the write failed (lineage unchanged). */
+ * manifest) — at most one entry may carry it (set its own
+ * `shape_state` to MATCHED); later entries get MATCHED or DIVERGED
+ * against it, or UNANCHORED if no reference shape has been recorded
+ * yet — never coerced into matching the reference. Persisted
+ * immediately. Returns 0 on success, -1 if the id set is already
+ * recorded, the table is full, arguments are invalid, or the write
+ * failed (lineage unchanged). */
 int pompom_lineage_record(pompom_lineage_t *l,
                           const uint8_t manifest[POMPOM_KEYCARD_MANIFEST_LEN],
                           const uint8_t ids[][POMPOM_KEYCARD_ID_LEN], size_t n_ids,

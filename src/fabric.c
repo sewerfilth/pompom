@@ -4,7 +4,7 @@
 #include <string.h>
 
 #define POMPOM_FABRIC_MAGIC "PFAB"
-#define POMPOM_FABRIC_VERSION 1
+#define POMPOM_FABRIC_VERSION 2 /* v2: shape_state is a tri-state int8_t, plus is_reference */
 #define POMPOM_FABRIC_ROOT_ID_LEN 64
 
 struct pompom_fabric_scope {
@@ -88,8 +88,10 @@ int pompom_fabric_persist(const pompom_fabric_t *f) {
             ok = ok && fwrite(&e->id_count, 1, 1, file) == 1;
             ok = ok && fwrite(e->ids, 1, sizeof(e->ids), file) == sizeof(e->ids);
             ok = ok && fwrite(e->shape, 1, POMPOM_LINEAGE_SHAPE_LEN, file) == POMPOM_LINEAGE_SHAPE_LEN;
-            uint8_t diverged = (uint8_t)e->diverged;
-            ok = ok && fwrite(&diverged, 1, 1, file) == 1;
+            int8_t shape_state = e->shape_state;
+            ok = ok && fwrite(&shape_state, 1, 1, file) == 1;
+            uint8_t is_reference = e->is_reference;
+            ok = ok && fwrite(&is_reference, 1, 1, file) == 1;
         }
     }
     if (fclose(file) != 0) ok = 0;
@@ -137,9 +139,12 @@ static pompom_fabric_t *fabric_load(const char *path) {
             ok = ok && fread(&e->id_count, 1, 1, file) == 1;
             ok = ok && fread(e->ids, 1, sizeof(e->ids), file) == sizeof(e->ids);
             ok = ok && fread(e->shape, 1, POMPOM_LINEAGE_SHAPE_LEN, file) == POMPOM_LINEAGE_SHAPE_LEN;
-            uint8_t diverged = 0;
-            ok = ok && fread(&diverged, 1, 1, file) == 1;
-            e->diverged = diverged != 0;
+            int8_t shape_state = POMPOM_LINEAGE_UNANCHORED;
+            ok = ok && fread(&shape_state, 1, 1, file) == 1;
+            e->shape_state = shape_state;
+            uint8_t is_reference = 0;
+            ok = ok && fread(&is_reference, 1, 1, file) == 1;
+            e->is_reference = is_reference;
         }
         if (!ok) { free(scope->entries); free(scope); break; }
         scope->count = count;
@@ -247,8 +252,9 @@ int pompom_fabric_record(pompom_fabric_scope_t *scope,
 
     const char *reference_shape = NULL;
     for (size_t i = 0; i < scope->count; i++) {
-        if (!scope->entries[i].diverged) { reference_shape = scope->entries[i].shape; break; }
+        if (scope->entries[i].is_reference) { reference_shape = scope->entries[i].shape; break; }
     }
+    if (is_root_shape && reference_shape) return -1; /* only one reference entry allowed */
 
     pompom_lineage_entry_t e;
     memset(&e, 0, sizeof(e));
@@ -257,11 +263,12 @@ int pompom_fabric_record(pompom_fabric_scope_t *scope,
     memcpy(e.ids, sorted, sizeof(e.ids));
     put_str(e.shape, sizeof(e.shape), shape);
     if (is_root_shape) {
-        e.diverged = 0;
+        e.is_reference = 1;
+        e.shape_state = POMPOM_LINEAGE_MATCHED;
     } else if (reference_shape) {
-        e.diverged = strcmp(reference_shape, shape) != 0;
+        e.shape_state = strcmp(reference_shape, shape) == 0 ? POMPOM_LINEAGE_MATCHED : POMPOM_LINEAGE_DIVERGED;
     } else {
-        e.diverged = 0;
+        e.shape_state = POMPOM_LINEAGE_UNANCHORED;
     }
 
     scope->entries[scope->count] = e;

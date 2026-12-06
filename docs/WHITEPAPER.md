@@ -131,7 +131,16 @@ KEYCARD-DATA-RATCHET.md`'s §7 delivery spec — is also built:
   to many roots at once: one file, many named scopes, each its own
   lineage with its own entry cap — for a caller tracking more than
   one root without one-file-per-root sprawl or a single global
-  compile-time cap shared across all of them.
+  compile-time cap shared across all of them. Each entry's
+  match/diverge state is a tri-state (`shape_state`:
+  MATCHED/UNANCHORED/DIVERGED), not a boolean — "matches the
+  lineage's reference shape" and "no reference shape recorded yet"
+  are different facts. Widening this from an earlier boolean surfaced
+  a real latent bug: the boolean version inferred the reference entry
+  by scanning for "the first entry not marked diverged," which could
+  mistake an ordinary un-anchored entry for the reference if it was
+  recorded first. Fixed by tracking the designated reference entry
+  explicitly (`is_reference`) instead of inferring it.
 - **Access tokens.** `include/pompom/access_token.h`: externalizable,
   reissuable, MAC'd by a direction's own credential, binding a
   direction id to one (root, manifest) pair with an issued/expiry
@@ -303,7 +312,3 @@ orchestration builds on), and not archival storage. See
   credentials (structurally, a vault), same as `pompom_vault_score`
   never verifying a token's provenance. This propagates to
   `pompom_ratchet_propose` and the access token layer as well.
-- `lineage.h`'s match/diverge flag is a boolean today, not a
-  tri-state — "matches the recorded reference shape" and "no
-  reference shape recorded yet" read as the same value. Planned
-  follow-on, not yet built.

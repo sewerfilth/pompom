@@ -4,7 +4,7 @@
 #include <string.h>
 
 #define POMPOM_LINEAGE_MAGIC "PLIN"
-#define POMPOM_LINEAGE_VERSION 1
+#define POMPOM_LINEAGE_VERSION 2 /* v2: shape_state is a tri-state int8_t, not a bool */
 #define POMPOM_LINEAGE_ROOT_ID_LEN 64
 
 struct pompom_lineage {
@@ -67,8 +67,10 @@ static int lineage_persist(const pompom_lineage_t *l) {
         ok = ok && fwrite(&e->id_count, 1, 1, f) == 1;
         ok = ok && fwrite(e->ids, 1, sizeof(e->ids), f) == sizeof(e->ids);
         ok = ok && fwrite(e->shape, 1, POMPOM_LINEAGE_SHAPE_LEN, f) == POMPOM_LINEAGE_SHAPE_LEN;
-        uint8_t diverged = (uint8_t)e->diverged;
-        ok = ok && fwrite(&diverged, 1, 1, f) == 1;
+        int8_t shape_state = e->shape_state;
+        ok = ok && fwrite(&shape_state, 1, 1, f) == 1;
+        uint8_t is_reference = e->is_reference;
+        ok = ok && fwrite(&is_reference, 1, 1, f) == 1;
     }
     if (fclose(f) != 0) ok = 0;
     if (!ok) { remove(tmp); return -1; }
@@ -102,9 +104,12 @@ static pompom_lineage_t *lineage_load(const char *path) {
         ok = ok && fread(&e->id_count, 1, 1, f) == 1;
         ok = ok && fread(e->ids, 1, sizeof(e->ids), f) == sizeof(e->ids);
         ok = ok && fread(e->shape, 1, POMPOM_LINEAGE_SHAPE_LEN, f) == POMPOM_LINEAGE_SHAPE_LEN;
-        uint8_t diverged = 0;
-        ok = ok && fread(&diverged, 1, 1, f) == 1;
-        e->diverged = diverged != 0;
+        int8_t shape_state = POMPOM_LINEAGE_UNANCHORED;
+        ok = ok && fread(&shape_state, 1, 1, f) == 1;
+        e->shape_state = shape_state;
+        uint8_t is_reference = 0;
+        ok = ok && fread(&is_reference, 1, 1, f) == 1;
+        e->is_reference = is_reference;
     }
     fclose(f);
     if (!ok) { free(l); return NULL; }
@@ -154,13 +159,16 @@ int pompom_lineage_record(pompom_lineage_t *l,
         if (ids_equal(&l->entries[i], sorted, n_ids)) return -1; /* already recorded */
     }
 
-    /* Find the reference (root) shape, if one is already recorded,
-     * to decide whether this new entry diverges from it. */
+    /* Find the lineage's designated reference entry, if one has been
+     * recorded (is_root_shape=1 was passed for it) — tracked via
+     * is_reference, never inferred from shape_state, so an
+     * UNANCHORED entry recorded before any reference exists is never
+     * mistaken for the reference itself later. */
     const char *reference_shape = NULL;
     for (size_t i = 0; i < l->count; i++) {
-        pompom_lineage_entry_t *e = &l->entries[i];
-        if (!e->diverged) { reference_shape = e->shape; break; }
+        if (l->entries[i].is_reference) { reference_shape = l->entries[i].shape; break; }
     }
+    if (is_root_shape && reference_shape) return -1; /* only one reference entry allowed */
 
     pompom_lineage_entry_t e;
     memset(&e, 0, sizeof(e));
@@ -169,11 +177,12 @@ int pompom_lineage_record(pompom_lineage_t *l,
     memcpy(e.ids, sorted, sizeof(e.ids));
     put_str(e.shape, sizeof(e.shape), shape);
     if (is_root_shape) {
-        e.diverged = 0;
+        e.is_reference = 1;
+        e.shape_state = POMPOM_LINEAGE_MATCHED; /* trivially matches itself */
     } else if (reference_shape) {
-        e.diverged = strcmp(reference_shape, shape) != 0;
+        e.shape_state = strcmp(reference_shape, shape) == 0 ? POMPOM_LINEAGE_MATCHED : POMPOM_LINEAGE_DIVERGED;
     } else {
-        e.diverged = 0; /* first entry recorded: nothing to diverge from yet */
+        e.shape_state = POMPOM_LINEAGE_UNANCHORED; /* no reference recorded yet */
     }
 
     l->entries[l->count] = e;

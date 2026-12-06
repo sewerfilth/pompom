@@ -330,13 +330,27 @@ silently diverging the lineage.
 **Built as above**, as `include/pompom/lineage.h`/`src/lineage.c`:
 `pompom_lineage_create`/`_open`/`_record`/`_find`/`_get`, a flat
 atomic-rewrite file (`cage.c`'s own temp-file-then-rename pattern).
-`pompom_lineage_record`'s `diverged` field is currently a boolean
-(matches the lineage's reference shape, or doesn't) rather than a
-tri-state distinguishing "matches" / "diverges" / "no reference shape
-recorded yet" — those last two are both `0` today. **Open follow-on,
-not yet built:** widen it to a tri-state (`+1`/`0`/`-1`, one level —
-matched / unanchored / diverged), tracked as its own small piece of
-work, separate from this delivery spec.
+
+**Tri-state, built:** `pompom_lineage_entry_t.shape_state` is
+`POMPOM_LINEAGE_MATCHED`/`_UNANCHORED`/`_DIVERGED` (`+1`/`0`/`-1`),
+not a boolean — "matches the recorded reference shape" and "no
+reference shape has been recorded in this lineage yet" are different
+facts and no longer read as the same value. Fixing this surfaced a
+real, previously-latent bug in the original boolean version: the old
+"find the reference shape" scan picked the *first entry with
+`diverged==0`*, which could be an ordinary UNANCHORED entry recorded
+before any `is_root_shape=1` entry existed — that entry could get
+mistaken for the lineage's reference by a later lookup. Fixed by
+tracking the designated reference entry explicitly
+(`pompom_lineage_entry_t.is_reference`), never inferred from
+`shape_state`; `pompom_lineage_record` now also rejects a second
+`is_root_shape=1` call outright (at most one reference entry per
+lineage). `WAL`-style version bump: `POMPOM_LINEAGE_VERSION`/
+`POMPOM_FABRIC_VERSION` 1→2 for the on-disk layout change.
+`test/lineage_test.c` (`make lineage`, 20/20) and `test/fabric_test.c`
+(`make fabric`, 38/38) both cover the UNANCHORED case, that an
+UNANCHORED entry is never retroactively reclassified once a reference
+exists, and that a second reference entry is rejected.
 
 **Scoped generalization, also built:** `include/pompom/fabric.h`/
 `src/fabric.c` — a registry of registries. `lineage.h` is one file

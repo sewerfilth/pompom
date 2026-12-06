@@ -49,10 +49,31 @@ int main(void) {
     memset(manifest_ab, 0xCC, 32);
     memset(manifest_abc, 0xDD, 32);
 
+    /* Tri-state, UNANCHORED case — ported from lineage_test.c. */
+    uint8_t manifest_bob[32];
+    memset(manifest_bob, 0xEE, 32);
+    uint8_t set_bob[][POMPOM_KEYCARD_ID_LEN] = { { 0 } };
+    memcpy(set_bob[0], bob, POMPOM_KEYCARD_ID_LEN);
+    int rbob = pompom_fabric_record(sa, manifest_bob, set_bob, 1, "unrelated", 0);
+    CHECK("record a non-root entry before any reference exists", rbob == 0);
+    pompom_lineage_entry_t e_bob;
+    CHECK("that entry is UNANCHORED, not MATCHED", pompom_fabric_find(sa, set_bob, 1, &e_bob) == 0 &&
+          e_bob.shape_state == POMPOM_LINEAGE_UNANCHORED);
+
     uint8_t set_a[][POMPOM_KEYCARD_ID_LEN] = { { 0 } };
     memcpy(set_a[0], alice, POMPOM_KEYCARD_ID_LEN);
     int r1 = pompom_fabric_record(sa, manifest_a, set_a, 1, "primary", 1);
     CHECK("record root/reference entry", r1 == 0);
+
+    CHECK("the earlier UNANCHORED entry stays UNANCHORED, not reclassified",
+          pompom_fabric_find(sa, set_bob, 1, &e_bob) == 0 && e_bob.shape_state == POMPOM_LINEAGE_UNANCHORED);
+
+    uint8_t manifest_carol2[32];
+    memset(manifest_carol2, 0xFE, 32);
+    uint8_t set_carol2[][POMPOM_KEYCARD_ID_LEN] = { { 0 } };
+    memcpy(set_carol2[0], carol, POMPOM_KEYCARD_ID_LEN);
+    int rcarol2 = pompom_fabric_record(sa, manifest_carol2, set_carol2, 1, "primary", 1);
+    CHECK("a second reference entry is rejected", rcarol2 != 0);
 
     uint8_t set_ab[2][POMPOM_KEYCARD_ID_LEN];
     memcpy(set_ab[0], alice, POMPOM_KEYCARD_ID_LEN);
@@ -67,12 +88,12 @@ int main(void) {
     int r3 = pompom_fabric_record(sa, manifest_abc, set_abc, 3, "shared-with-carol", 0);
     CHECK("record a divergent-shape descendant", r3 == 0);
 
-    CHECK("entry count is 3", pompom_fabric_entry_count(sa) == 3);
+    CHECK("entry count is 4", pompom_fabric_entry_count(sa) == 4);
 
     pompom_lineage_entry_t e;
-    CHECK("find {alice}", pompom_fabric_find(sa, set_a, 1, &e) == 0 && !e.diverged);
-    CHECK("find {alice,bob} is not diverged (same shape)", pompom_fabric_find(sa, set_ab, 2, &e) == 0 && !e.diverged);
-    CHECK("find {alice,bob,carol} is diverged (different shape)", pompom_fabric_find(sa, set_abc, 3, &e) == 0 && e.diverged);
+    CHECK("find {alice}", pompom_fabric_find(sa, set_a, 1, &e) == 0 && e.shape_state == POMPOM_LINEAGE_MATCHED);
+    CHECK("find {alice,bob} is not diverged (same shape)", pompom_fabric_find(sa, set_ab, 2, &e) == 0 && e.shape_state == POMPOM_LINEAGE_MATCHED);
+    CHECK("find {alice,bob,carol} is diverged (different shape)", pompom_fabric_find(sa, set_abc, 3, &e) == 0 && e.shape_state == POMPOM_LINEAGE_DIVERGED);
     CHECK("found entry carries the right manifest", memcmp(e.manifest, manifest_abc, 32) == 0);
 
     uint8_t set_ba[2][POMPOM_KEYCARD_ID_LEN];
@@ -92,7 +113,7 @@ int main(void) {
     memset(manifest_b1, 0x11, 32);
     int rb1 = pompom_fabric_record(sb, manifest_b1, set_a, 1, "primary", 1);
     CHECK("record into the second scope", rb1 == 0);
-    CHECK("second scope's entries are isolated from the first", pompom_fabric_entry_count(sb) == 1 && pompom_fabric_entry_count(sa) == 3);
+    CHECK("second scope's entries are isolated from the first", pompom_fabric_entry_count(sb) == 1 && pompom_fabric_entry_count(sa) == 4);
 
     /* tenant-B's own cap (2) is independent from tenant-A's (16). */
     uint8_t manifest_b2[32];
@@ -122,10 +143,10 @@ int main(void) {
     pompom_fabric_scope_t *sa2 = pompom_fabric_scope_open(f2, "tenant-A");
     pompom_fabric_scope_t *sb2 = pompom_fabric_scope_open(f2, "tenant-B");
     CHECK("both scopes reopen", sa2 != NULL && sb2 != NULL);
-    CHECK("tenant-A's entries persist", pompom_fabric_entry_count(sa2) == 3);
+    CHECK("tenant-A's entries persist", pompom_fabric_entry_count(sa2) == 4);
     CHECK("tenant-B's entries persist", pompom_fabric_entry_count(sb2) == 2);
     pompom_lineage_entry_t e2;
-    CHECK("find after reopen", pompom_fabric_find(sa2, set_abc, 3, &e2) == 0 && e2.diverged);
+    CHECK("find after reopen", pompom_fabric_find(sa2, set_abc, 3, &e2) == 0 && e2.shape_state == POMPOM_LINEAGE_DIVERGED);
     pompom_fabric_close(f2);
     unlink(path);
 

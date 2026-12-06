@@ -41,6 +41,19 @@ int main(void) {
     memset(manifest_ab, 0xCC, 32);
     memset(manifest_abc, 0xDD, 32);
 
+    /* Tri-state, UNANCHORED case: a descendant recorded before any
+     * is_root_shape=1 entry exists cannot be judged MATCHED or
+     * DIVERGED — there is nothing yet to compare it against. */
+    uint8_t manifest_bob[32];
+    memset(manifest_bob, 0xEE, 32);
+    uint8_t set_bob[][POMPOM_KEYCARD_ID_LEN] = { { 0 } };
+    memcpy(set_bob[0], bob, POMPOM_KEYCARD_ID_LEN);
+    int rbob = pompom_lineage_record(l, manifest_bob, set_bob, 1, "unrelated", 0);
+    CHECK("record a non-root entry before any reference exists", rbob == 0);
+    pompom_lineage_entry_t e_bob;
+    CHECK("that entry is UNANCHORED, not MATCHED", pompom_lineage_find(l, set_bob, 1, &e_bob) == 0 &&
+          e_bob.shape_state == POMPOM_LINEAGE_UNANCHORED);
+
     /* The root entry: empty direction set is invalid for keycard derive,
      * so a root's own "no directions" shape is recorded with a single
      * placeholder id — callers decide their own convention; here we
@@ -50,6 +63,21 @@ int main(void) {
     memcpy(set_a[0], alice, POMPOM_KEYCARD_ID_LEN);
     int r1 = pompom_lineage_record(l, manifest_a, set_a, 1, "primary", 1);
     CHECK("record root/reference entry", r1 == 0);
+
+    /* The earlier UNANCHORED entry is not retroactively reclassified
+     * once a reference exists — pompom_lineage_record only judges the
+     * entry it's handed, at the time it's handed it. */
+    CHECK("the earlier UNANCHORED entry stays UNANCHORED, not reclassified",
+          pompom_lineage_find(l, set_bob, 1, &e_bob) == 0 && e_bob.shape_state == POMPOM_LINEAGE_UNANCHORED);
+
+    /* A second is_root_shape=1 entry is rejected: at most one
+     * reference entry per lineage. */
+    uint8_t manifest_carol[32];
+    memset(manifest_carol, 0xFF, 32);
+    uint8_t set_carol[][POMPOM_KEYCARD_ID_LEN] = { { 0 } };
+    memcpy(set_carol[0], carol, POMPOM_KEYCARD_ID_LEN);
+    int rcarol = pompom_lineage_record(l, manifest_carol, set_carol, 1, "primary", 1);
+    CHECK("a second reference entry is rejected", rcarol != 0);
 
     uint8_t set_ab[2][POMPOM_KEYCARD_ID_LEN];
     memcpy(set_ab[0], alice, POMPOM_KEYCARD_ID_LEN);
@@ -64,12 +92,12 @@ int main(void) {
     int r3 = pompom_lineage_record(l, manifest_abc, set_abc, 3, "shared-with-carol", 0);
     CHECK("record a divergent-shape descendant", r3 == 0);
 
-    CHECK("count is 3", pompom_lineage_count(l) == 3);
+    CHECK("count is 4", pompom_lineage_count(l) == 4);
 
     pompom_lineage_entry_t e;
-    CHECK("find {alice}", pompom_lineage_find(l, set_a, 1, &e) == 0 && !e.diverged);
-    CHECK("find {alice,bob} is not diverged (same shape)", pompom_lineage_find(l, set_ab, 2, &e) == 0 && !e.diverged);
-    CHECK("find {alice,bob,carol} is diverged (different shape)", pompom_lineage_find(l, set_abc, 3, &e) == 0 && e.diverged);
+    CHECK("find {alice}", pompom_lineage_find(l, set_a, 1, &e) == 0 && e.shape_state == POMPOM_LINEAGE_MATCHED);
+    CHECK("find {alice,bob} is not diverged (same shape)", pompom_lineage_find(l, set_ab, 2, &e) == 0 && e.shape_state == POMPOM_LINEAGE_MATCHED);
+    CHECK("find {alice,bob,carol} is diverged (different shape)", pompom_lineage_find(l, set_abc, 3, &e) == 0 && e.shape_state == POMPOM_LINEAGE_DIVERGED);
     CHECK("found entry carries the right manifest", memcmp(e.manifest, manifest_abc, 32) == 0);
 
     /* Order-independence of find, same as keycard.h's derive. */
@@ -92,9 +120,9 @@ int main(void) {
     /* Reopen, verify persistence round-trips. */
     pompom_lineage_t *l2 = pompom_lineage_open(path);
     CHECK("reopen", l2 != NULL);
-    CHECK("count persists", pompom_lineage_count(l2) == 3);
+    CHECK("count persists", pompom_lineage_count(l2) == 4);
     pompom_lineage_entry_t e2;
-    CHECK("find after reopen", pompom_lineage_find(l2, set_abc, 3, &e2) == 0 && e2.diverged);
+    CHECK("find after reopen", pompom_lineage_find(l2, set_abc, 3, &e2) == 0 && e2.shape_state == POMPOM_LINEAGE_DIVERGED);
     pompom_lineage_close(l2);
     unlink(path);
 
