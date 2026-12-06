@@ -180,6 +180,26 @@ derive(R, directions) = KDF(R, sorted(direction_ids), label)
   give you File C unless you also hold what makes a direction a
   direction, not just its output.
 
+**Threat model stance, stated explicitly (built, tested):** a
+direction is naturally realized as a file on disk — drag a key onto a
+cage or a vault, get a direction-credential file out. That means a
+captured direction is **assumed compromised by default**, even when
+it goes on to derive a perfectly valid-looking manifest; this layer
+does not try to tell a genuine direction from a stolen one, and never
+will — that is a replay risk this design accepts, not a defect to
+chase. What it *does* guarantee, and what the "no shortcut" property
+above actually backs, is **isolation**: capturing one direction never
+reveals a sibling direction's value, the root, or a manifest that
+direction isn't a member of. Damage from one stolen direction is
+contained to the manifests it alone (or combined with other
+compromised directions) is a member of — it is not a master key.
+`test/keycard_test.c`'s "isolation under assumed compromise" checks
+confirm this directly: a captured direction derives a valid solo
+manifest (the accepted risk), but that manifest contains neither the
+other direction's raw value nor the root, and a forged direction
+(right public id, wrong secret value) derives an unrelated manifest
+rather than something close to the genuine one.
+
 ## 4. Manifests as a lineage, not a chain
 
 Per the addition to this design: both mutation modes must encode what
@@ -364,11 +384,23 @@ strict-lineage rule, same order-independent/membership-dependent
 exactly, just scoped. `lineage.h`/`.c` are kept as-is, as the single-
 scope convenience shape for a caller that only ever has one root;
 `fabric.h`/`.c` are for when there's more than one. Checked by
-`test/fabric_test.c` (`make fabric`, 34/34 — the first 18 port
-`lineage_test.c`'s own cases onto one scope to confirm nothing
-regressed, the rest cover multi-scope isolation: independent roots,
-independent per-scope caps, no cross-scope collision on an identical
-direction-id set).
+`test/fabric_test.c` (`make fabric`, 38/38 — ports `lineage_test.c`'s
+own cases onto one scope to confirm nothing regressed, plus
+multi-scope isolation: independent roots, independent per-scope caps,
+no cross-scope collision on an identical direction-id set).
+
+**Scoping stance, stated explicitly:** a lineage or fabric file is a
+**project file, not a trust anchor** — the recoverable basis for
+whatever structure a caller has chosen to bake over one root, not a
+tamper-proof ledger of what's true. It carries no integrity
+protection beyond surviving a crash mid-write (the atomic
+temp-file-then-rename both already have); a hand-edited or forged
+entry is undetectable from inside the file format itself, and that's
+deliberate scoping, not an oversight. Catching a faked entry is a
+**scoring** problem — the same shape `vault.h`'s `score()` already
+solves for a wrong token, by what it fails to validate, not a file-
+format problem. No scoring layer over a lineage/fabric exists yet;
+building one is future work, not part of this delivery spec.
 
 ### 7.3 Access token layer — built
 
@@ -414,6 +446,15 @@ clock. Reissue is confirmed to be a wrapper, not a re-derive: it
 calls `pompom_access_token_issue` again over the same
 (root, manifest, direction) with a fresh window, never touching
 `pompom_keycard_derive`.
+
+**Known gap, scoped but not designed:** a passive `expires_at`
+comparison only works if the verifying side actually performs it,
+every time, with a correct clock. The real fix is a **handshake** —
+holder and verifier confirming liveness/freshness to each other at
+the moment of use, not a timestamp field either side can forget to
+check — and that is a genuinely separate subsystem, not a signature
+change to `pompom_access_token_verify`. Tracked as its own future
+piece of work, out of this delivery spec.
 
 ### 7.4 Governance around ratchets — built
 

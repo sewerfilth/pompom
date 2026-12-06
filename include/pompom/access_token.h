@@ -31,6 +31,16 @@
  * window over the SAME (root, manifest, id, value), by minting fresh
  * rather than mutating the manifest or the keycard derivation in any
  * way — reissue is a wrapper operation, never a re-derive.
+ *
+ * Known gap, scoped but not built: "a caller must itself compare
+ * expires_at against its own clock" above means a token can sit
+ * unverified-as-expired indefinitely if the verifying side forgets
+ * that step, or if its clock is wrong. The planned fix is a
+ * handshake — the holder and the verifier confirming liveness/
+ * freshness to each other at use time, not a passive timestamp
+ * comparison — and it is a genuinely separate subsystem, not a
+ * change to pompom_access_token_verify's signature. Not designed
+ * yet; tracked as its own future piece of work.
  * ================================================================ */
 
 typedef struct {

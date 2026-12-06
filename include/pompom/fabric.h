@@ -32,6 +32,13 @@
  * lineage.h/.c stay as they are — a single-scope convenience shape —
  * for a caller that genuinely only ever has one root. A fabric is for
  * when there's more than one.
+ *
+ * Same "project file, not a trust anchor" framing as lineage.h: a
+ * fabric carries no integrity protection beyond surviving a crash
+ * mid-write; a hand-edited or forged scope/entry is undetectable from
+ * inside this file format, by design — that's a scoring-layer
+ * problem, same as lineage.h's own comment states, not something
+ * fabric.h tries to solve on its own.
  * ================================================================ */
 
 #define POMPOM_FABRIC_SCOPE_NAME_LEN POMPOM_LINEAGE_SHAPE_LEN /* reuse lineage.h's len convention */

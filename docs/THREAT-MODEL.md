@@ -46,6 +46,8 @@ check rather than resting on the design narrative alone.
 | Adding or removing one direction derives an unrelated manifest, not a variant of the old one | the full sorted set, not a delta, is absorbed into the derivation | `test/keycard_test.c`: "membership-dependent" checks (3), "File C is not XOR(File A, File B)", "File C is not a truncated concat of A and B" |
 | Two directions sharing one id are rejected, not silently merged or last-write-wins | explicit duplicate-id check before derivation | `test/keycard_test.c`: "duplicate direction id rejected" |
 | An additive mutation is order-sensitive, unlike a keycard derivation | `pompom_keycard_additive` absorbs sequentially, no sorting | `test/keycard_test.c`: "additive mutation is order-sensitive (unlike derive)" |
+| A captured direction derives a valid manifest alone (accepted replay) but leaks neither a sibling direction's raw value nor the root | the manifest is a SHAKE256 digest over all values, not a transform that preserves any input's bytes | `test/keycard_test.c`: "a captured direction derives a valid solo manifest (accepted replay)", "the solo manifest does not literally contain the other direction's raw value", "...does not literally contain the root" |
+| A direction forged with the right public id but the wrong secret value derives an unrelated manifest, not a close variant | the digest absorbs the full value, not just the id | `test/keycard_test.c`: "a forged direction (right id, wrong value) derives a different manifest than the genuine set" |
 | Governance over "who may ratchet" is the same derive-then-compare primitive, not a second access-control system | `pompom_keycard_authorize` calls `pompom_keycard_derive` then a constant-time compare | `test/keycard_test.c`: "authorize succeeds with the exact governance set", "...fails with an incomplete governance set", "...fails for an unrelated direction set" |
 | A ratchet commit marker is tamper-evident and keyed by the root it supersedes, never by a direction's secret value | `pompom_ratchet_marker_verify` recomputes the tag from `prior_root` and every public field | `test/ratchet_marker_test.c`: five "tampered X breaks verify" checks, "wrong prior_root fails verify" |
 | A ratchet marker can only be minted through the governance-gated path when governance fails, with no distinguishable failure mode | `pompom_ratchet_propose` returns -1 identically for malformed input and governance mismatch | `test/ratchet_marker_test.c`: "propose fails with an incomplete governance set", "propose fails for an unrelated direction set" |
@@ -89,17 +91,32 @@ assumed away:
   folded into this project's working notes for the current state of
   that literature. Nothing here is a formal security proof of either
   primitive.
-- **`pompom_keycard_derive` never verifies that a direction's `value`
-  is genuine** — same as `pompom_vault_score` never verifying a
-  token's provenance. A forged or stolen value derives a manifest
-  exactly as a real one would; whatever issues direction credentials
-  (structurally, a vault) is where that trust has to come from, not
-  this function. This propagates to `pompom_ratchet_propose` and
-  `pompom_access_token_issue`/`_verify` as well — neither function
-  can tell a genuine direction value from a leaked one.
-- **`lineage.h`'s match/diverge flag is currently a boolean, not a
-  tri-state.** "Matches the recorded reference shape" and "no
-  reference shape has been recorded yet" both read as the same value
-  today; a caller cannot distinguish them from `pompom_lineage_find`
-  alone. Planned, not yet built — see `KEYCARD-DATA-RATCHET.md` §7.2's
-  open follow-on note.
+- **A captured direction is assumed compromised, not detected as
+  compromised.** `pompom_keycard_derive` never verifies that a
+  direction's `value` is genuine — same as `pompom_vault_score` never
+  verifying a token's provenance — and this propagates to
+  `pompom_ratchet_propose` and `pompom_access_token_issue`/`_verify`
+  as well. This is a stated design stance, not an oversight: replay
+  of one stolen direction is an accepted, bounded risk. What's
+  actually defended, and tested (`keycard_test.c`'s "isolation under
+  assumed compromise" checks, §3 above), is **isolation** — a
+  captured direction's (id, value) never reveals a sibling
+  direction's value, the root, or a manifest the captured direction
+  isn't a member of. There is no freshness or revocation mechanism
+  here: a stolen direction that worked yesterday works today, with
+  no way for this layer to tell the difference.
+- **Access-token expiry has no liveness check behind it.**
+  `pompom_access_token_verify` checks the tag and binding, not the
+  clock (`access_token.h`'s own doc) — if the verifying side forgets
+  to compare `expires_at`, or has the wrong clock, an "expired" token
+  still checks out. The real fix needs a handshake (holder and
+  verifier confirming freshness to each other at use time), which is
+  a separate subsystem, scoped but not designed or built.
+- **A lineage or fabric file is a project file, not a trust anchor.**
+  It carries no integrity protection beyond surviving a crash mid-
+  write (atomic temp-file-then-rename); a hand-edited or forged entry
+  is undetectable from inside the file format itself, by design —
+  see `lineage.h`'s own comment. Catching that is a scoring-layer
+  problem (the same shape `vault.h`'s score() already solves for
+  tokens), not something lineage.h/fabric.h try to solve themselves.
+  No such scoring layer exists yet.

@@ -18,6 +18,22 @@
  * "shared-with-bob"). This file never holds a root or a direction
  * value; it is safe to keep alongside other non-secret bookkeeping.
  *
+ * Think of a lineage file as a PROJECT FILE, not a ledger: it's the
+ * recoverable basis for whatever structure a caller has chosen to
+ * bake over one root — the shape of what exists, not a trustworthy
+ * record of what's *true*. It carries no integrity protection of its
+ * own beyond surviving a crash mid-write (the atomic temp-file-then-
+ * rename, same as cage.c); anyone with filesystem access can hand-
+ * edit it, add fake entries, or delete real ones, and nothing in
+ * lineage.h detects that. That is a deliberate scoping choice, not an
+ * oversight: catching a tampered or forged entry is a SCORING
+ * problem, the same shape as vault.h's score() catching a wrong
+ * token by what it fails to validate, not a lineage-file-format
+ * problem to solve here. A caller that needs tamper-evidence should
+ * build a scoring layer on top of a lineage, the way vault.h already
+ * exists on top of a bare secret; lineage.h intentionally stays at
+ * "project file," not "trust anchor."
+ *
  * Strict lineage, not recursive governance: an entry recorded here
  * is data about a manifest, never itself usable as a direction. A
  * descendant manifest cannot be fed back into pompom_keycard_derive

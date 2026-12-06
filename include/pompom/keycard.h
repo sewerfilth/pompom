@@ -21,9 +21,25 @@
  * something only its rightful holder can produce — structurally, a
  * vault token's scored value (pompom_vault_score's `value` out-param,
  * vault.h), though this header does not require a vault specifically.
- * pompom_keycard_derive does not and cannot verify that a value is
- * genuine; that is the caller's own credential system's job, same as
- * vault.h's score() never verifying a token's provenance either.
+ *
+ * Threat model stance, stated explicitly: a captured direction is
+ * assumed compromised, even when it goes on to derive valid-looking
+ * manifests — pompom_keycard_derive does not and cannot verify a
+ * value's provenance (same as vault.h's score() never verifying a
+ * token's provenance), so replay of one stolen direction is an
+ * accepted, bounded risk, not a defect to fix here. What this header
+ * *does* guarantee, and what actually matters once that assumption
+ * is in force, is ISOLATION: holding one direction's (id, value) pair
+ * — however it was obtained — never reveals another direction's
+ * value, nor the root, nor any manifest derived from a set that
+ * direction isn't a member of. A single compromised direction is
+ * damage contained to the manifests that direction alone (or in
+ * combination with other compromised directions) is a member of;
+ * it is not a key to the rest of the system. This header has no
+ * freshness or non-replay guarantee of its own — a stolen (id, value)
+ * pair that derives a valid manifest today derives the same valid
+ * manifest next year; a caller that needs to detect or expire a
+ * stolen direction needs a mechanism on top of this one.
  * ================================================================ */
 
 #define POMPOM_KEYCARD_ROOT_LEN      32

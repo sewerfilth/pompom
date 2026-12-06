@@ -307,8 +307,20 @@ orchestration builds on), and not archival storage. See
 - Both keystream backends' security rests on public cryptanalysis of
   BLAKE3 keyed mode and SHA3/SHAKE256 continuing to hold, not on a
   proof internal to this project.
-- `pompom_keycard_derive` never verifies a direction's credential is
-  genuine — that trust has to come from whatever issues direction
-  credentials (structurally, a vault), same as `pompom_vault_score`
-  never verifying a token's provenance. This propagates to
-  `pompom_ratchet_propose` and the access token layer as well.
+- A captured direction is assumed compromised, not detected as
+  compromised — `pompom_keycard_derive` never verifies a direction's
+  credential is genuine, same as `pompom_vault_score` never
+  verifying a token's provenance, and this propagates to
+  `pompom_ratchet_propose` and the access token layer as well. This
+  is a stated design stance: what's defended is **isolation** (a
+  captured direction never reveals a sibling's value or the root),
+  tested directly in `keycard_test.c`; there is no freshness or
+  revocation mechanism on top of it.
+- Access-token expiry depends on the verifying side actually
+  checking a timestamp — there is no liveness handshake behind it.
+  Scoped as its own future subsystem; see
+  `KEYCARD-DATA-RATCHET.md` §7.3's known-gap note.
+- A lineage or fabric file is a project file, not a trust anchor: it
+  has no integrity protection beyond surviving a crash mid-write. A
+  hand-edited or forged entry is undetectable from inside the format
+  itself; catching one is a scoring-layer problem, not yet built.

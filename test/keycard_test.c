@@ -11,6 +11,16 @@
 #include <string.h>
 #include <unistd.h>
 
+/* memmem isn't portable (absent on mingw, needs _GNU_SOURCE on glibc) — a
+ * small needle-in-haystack search instead. */
+static int contains_bytes(const uint8_t *hay, size_t hay_len, const uint8_t *needle, size_t needle_len) {
+    if (needle_len > hay_len) return 0;
+    for (size_t i = 0; i + needle_len <= hay_len; i++) {
+        if (memcmp(hay + i, needle, needle_len) == 0) return 1;
+    }
+    return 0;
+}
+
 static int fails = 0, total = 0;
 #define CHECK(name, cond) do { \
     total++; \
@@ -63,6 +73,27 @@ int main(void) {
     memcpy(concat_hash_check + 16, file_b, 16);
     CHECK("File C is not XOR(File A, File B)", memcmp(file_c, xor_ab, 32) != 0);
     CHECK("File C is not a truncated concat of A and B", memcmp(file_c, concat_hash_check, 32) != 0);
+
+    /* Isolation under assumed compromise (keycard.h's own threat
+     * model stance): a captured direction derives a valid manifest
+     * on its own — that replay is accepted, not a defect — but
+     * neither it nor its output exposes a sibling direction's value
+     * or a manifest the captured direction isn't a member of. */
+    CHECK("a captured direction derives a valid solo manifest (accepted replay)", ra == 0);
+    CHECK("the solo manifest does not literally contain the other direction's raw value",
+          !contains_bytes(file_a, 32, bob.value, POMPOM_KEYCARD_VALUE_LEN));
+    CHECK("the solo manifest does not literally contain the root",
+          !contains_bytes(file_a, 32, root, 32));
+    /* Deriving {Alice,Bob} genuinely needs Bob's own value — holding
+     * only Alice's capture plus the (public) fact that Bob exists is
+     * not enough; this is the same "no shortcut" property above,
+     * restated as the isolation guarantee it actually backs. */
+    pompom_keycard_direction_t bob_wrong_value = mk(2, 199); /* Bob's id, not Bob's value */
+    pompom_keycard_direction_t set_ab_forged[] = { alice, bob_wrong_value };
+    uint8_t file_c_forged[32];
+    pompom_keycard_derive(root, set_ab_forged, 2, file_c_forged);
+    CHECK("a forged direction (right id, wrong value) derives a different manifest than the genuine set",
+          memcmp(file_c, file_c_forged, 32) != 0);
 
     /* Duplicate id: not a well-formed set. */
     pompom_keycard_direction_t alice_again = mk(1, 222); /* same id as alice, different value */
