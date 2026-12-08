@@ -9,7 +9,7 @@ stack. Replaces OpenSSL/TLS entirely — pompom IS the security layer; TLS is no
 image and openssl is not shipped. No external dependencies; pure C11 + asm (arm64, x86_64, i686)
 with C fallbacks.
 
-Build output: `libpompom.a` + public headers under `include/pompom/`. See `pp-README.md` for the
+Build output: `libpompom.a` + public headers under `include/pompom/`. See `README.md` for the
 full protocol description.
 
 ## Cipher and protocol design (as implemented)
