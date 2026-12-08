@@ -107,6 +107,20 @@ seal ─► packets ─► beacons (check tag + chunk hash) ─► assembler ─
   machine); Windows and Switch have no storage backend (create/open return NULL); no symmetric
   design here lets someone verify without also being able to seal.
 
+## Hardening accessories
+
+- **Cadence sidecar** (`pompom/cadence.h`): a SHAKE256 signature over a measured monotonic time
+  delta, accepted only within a tremor window of an expected interval. Not a hardware identifier
+  and not a liveness challenge — a cadence check, keyed per direction.
+- **Masked BLAKE3** (`pompom/blake3_masked.h`): a first-order boolean-masked BLAKE3 compression
+  function, covering the single-chunk keyed-hash shape `cipher.c` uses. Masks mod-2³² addition
+  (BLAKE3's one nonlinear step) with a bit-serial ISW adder; XOR/rotation carry the masks free.
+  Correctness-proven against the unmasked reference; not leakage-tested.
+
+See [docs/API-REFERENCE.md](docs/API-REFERENCE.md) for both, and
+[docs/working/ASM-SCOPE.md](docs/working/ASM-SCOPE.md) for which primitives are hand-rolled asm
+versus plain C, and why.
+
 ## License
 
 This project is licensed under the [GNU Affero General Public License v3.0](LICENSE),
